@@ -1,0 +1,49 @@
+from unittest.mock import MagicMock
+from app.agents.intent_classifier import IntentClassifier
+from app.api.schemas.common import CandidateIntent
+from app.api.schemas.evaluation import IntentClassificationResult
+
+
+def test_deterministic_intent_classification():
+    classifier = IntentClassifier()
+
+    # Skip commands
+    assert classifier.classify_intent("skip").intent == CandidateIntent.SKIP
+    assert classifier.classify_intent("pass").intent == CandidateIntent.SKIP
+    assert classifier.classify_intent("next question").intent == CandidateIntent.SKIP
+    assert classifier.classify_intent("I don't know").intent == CandidateIntent.SKIP
+
+    # Hint commands
+    assert classifier.classify_intent("hint").intent == CandidateIntent.HINT
+    assert classifier.classify_intent("can I get a hint").intent == CandidateIntent.HINT
+    assert classifier.classify_intent("give me a hint").intent == CandidateIntent.HINT
+
+    # End commands
+    assert classifier.classify_intent("end").intent == CandidateIntent.END
+    assert classifier.classify_intent("quit").intent == CandidateIntent.END
+    assert classifier.classify_intent("exit").intent == CandidateIntent.END
+    assert classifier.classify_intent("end interview").intent == CandidateIntent.END
+
+    # Empty input
+    assert classifier.classify_intent("   ").intent == CandidateIntent.UNCLEAR
+
+
+def test_llm_intent_classification():
+    mock_llm = MagicMock()
+    mock_structured = MagicMock()
+    mock_llm.with_structured_output.return_value = mock_structured
+    mock_structured.invoke.return_value = IntentClassificationResult(
+        intent=CandidateIntent.ANSWER,
+        confidence=0.95,
+        reasoning="Candidate is describing Python GIL mechanics.",
+    )
+
+    classifier = IntentClassifier(llm=mock_llm)
+    result = classifier.classify_intent(
+        candidate_message="The GIL prevents true CPU multi-threading because it locks bytecode execution.",
+        current_question="What is the GIL?",
+    )
+
+    assert result.intent == CandidateIntent.ANSWER
+    assert result.confidence == 0.95
+    assert "GIL" in result.reasoning

@@ -1,0 +1,53 @@
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	initialize_session(initialize_session)
+	load_interview_plan(load_interview_plan)
+	select_first_question(select_first_question)
+	classify_intent(classify_intent)
+	dispatch_answer(dispatch_answer)
+	evaluate_technical(evaluate_technical)
+	evaluate_communication(evaluate_communication)
+	merge_evaluations(merge_evaluations)
+	score_optimizer(score_optimizer)
+	generate_follow_up(generate_follow_up)
+	proceed_next_question(proceed_next_question)
+	handle_hint(handle_hint)
+	handle_clarification(handle_clarification)
+	handle_skip(handle_skip)
+	handle_end(handle_end)
+	generate_final_report(generate_final_report)
+	__end__([<p>__end__</p>]):::last
+	__start__ -.-> classify_intent;
+	__start__ -.-> initialize_session;
+	classify_intent -.-> dispatch_answer;
+	classify_intent -.-> handle_clarification;
+	classify_intent -.-> handle_end;
+	classify_intent -.-> handle_hint;
+	classify_intent -.-> handle_skip;
+	dispatch_answer --> evaluate_communication;
+	dispatch_answer --> evaluate_technical;
+	evaluate_communication --> merge_evaluations;
+	evaluate_technical --> merge_evaluations;
+	handle_end --> generate_final_report;
+	handle_skip -. &nbsp;end&nbsp; .-> __end__;
+	handle_skip -.-> generate_final_report;
+	initialize_session --> load_interview_plan;
+	load_interview_plan --> select_first_question;
+	merge_evaluations --> score_optimizer;
+	proceed_next_question -. &nbsp;end&nbsp; .-> __end__;
+	proceed_next_question -.-> generate_final_report;
+	score_optimizer -.-> generate_follow_up;
+	score_optimizer -.-> proceed_next_question;
+	generate_final_report --> __end__;
+	generate_follow_up --> __end__;
+	handle_clarification --> __end__;
+	handle_hint --> __end__;
+	select_first_question --> __end__;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc

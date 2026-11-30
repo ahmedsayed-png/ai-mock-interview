@@ -1,0 +1,91 @@
+flowchart TD
+    classDef startEnd fill:#4f46e5,stroke:#3730a3,stroke-width:2px,color:#ffffff,font-weight:bold
+    classDef initNode fill:#e0e7ff,stroke:#6366f1,stroke-width:2px,color:#1e1b4b
+    classDef routerNode fill:#fef3c7,stroke:#f59e0b,stroke-width:2px,color:#78350f
+    classDef parallelNode fill:#ecfdf5,stroke:#10b981,stroke-width:2px,color:#064e3b
+    classDef mergeNode fill:#d1fae5,stroke:#059669,stroke-width:2px,color:#064e3b
+    classDef handlerNode fill:#f1f5f9,stroke:#64748b,stroke-width:2px,color:#0f172a
+    classDef terminalNode fill:#fee2e2,stroke:#ef4444,stroke-width:2px,color:#7f1d1d
+
+    START(["__start__"]):::startEnd
+    END(["__end__"]):::startEnd
+
+    subgraph InitializationFlow ["1. Session Initialization Path"]
+        initialize_session["initialize_session\n(Validates session state)"]:::initNode
+        load_interview_plan["load_interview_plan\n(Loads competencies & questions)"]:::initNode
+        select_first_question["select_first_question\n(Sets active question index 0)"]:::initNode
+    end
+
+    subgraph ExecutionFlow ["2. Interaction & Intent Path"]
+        classify_intent{"classify_intent\n(Evaluates candidate utterance)"}:::routerNode
+        dispatch_answer["dispatch_answer\n(Fan-out coordinator)"]:::parallelNode
+    end
+
+    subgraph ParallelEvaluation ["3. Parallel Evaluation Branch (Fan-Out / Fan-In)"]
+        direction TB
+        evaluate_technical["evaluate_technical\n(Assesses technical depth & correctness)"]:::parallelNode
+        evaluate_communication["evaluate_communication\n(Assesses clarity & structure)"]:::parallelNode
+        merge_evaluations["merge_evaluations\n(Fan-in: joins scores & feedback)"]:::mergeNode
+    end
+
+    subgraph OptimizationFlow ["4. Score Optimization & Progression"]
+        score_optimizer{"score_optimizer\n(Analyzes score vs threshold)"}:::routerNode
+        generate_follow_up["generate_follow_up\n(Constructs targeted drill-down question)"]:::handlerNode
+        proceed_next_question["proceed_next_question\n(Increments index & updates status)"]:::handlerNode
+    end
+
+    subgraph ExceptionHandlers ["5. Intent Handlers"]
+        handle_hint["handle_hint\n(Retrieves hint without advancing)"]:::handlerNode
+        handle_clarification["handle_clarification\n(Rephrases question without advancing)"]:::handlerNode
+        handle_skip["handle_skip\n(Marks question skipped & advances)"]:::handlerNode
+        handle_end["handle_end\n(Flags session for early completion)"]:::handlerNode
+    end
+
+    subgraph CompletionFlow ["6. Final Synthesis"]
+        generate_final_report["generate_final_report\n(Generates comprehensive evaluation)"]:::terminalNode
+    end
+
+    %% Entry Routing
+    START -. "candidate_answer is empty\n(Initial start)" .-> initialize_session
+    START -. "candidate_answer is present\n(Candidate message)" .-> classify_intent
+
+    %% Initialization Transitions
+    initialize_session --> load_interview_plan
+    load_interview_plan --> select_first_question
+    select_first_question --> END
+
+    %% Intent Routing Branches
+    classify_intent -. "intent == ANSWER" .-> dispatch_answer
+    classify_intent -. "intent == HINT" .-> handle_hint
+    classify_intent -. "intent == UNCLEAR" .-> handle_clarification
+    classify_intent -. "intent == SKIP" .-> handle_skip
+    classify_intent -. "intent == END" .-> handle_end
+
+    %% Parallel Evaluation Fan-out
+    dispatch_answer ==> evaluate_technical
+    dispatch_answer ==> evaluate_communication
+
+    %% Parallel Evaluation Fan-in
+    evaluate_technical ==> merge_evaluations
+    evaluate_communication ==> merge_evaluations
+    merge_evaluations --> score_optimizer
+
+    %% Optimizer Decision Routing
+    score_optimizer -. "score < threshold AND follow_ups < max\n(ASK_TARGETED_FOLLOW_UP)" .-> generate_follow_up
+    score_optimizer -. "score >= threshold OR follow_ups >= max\n(PROCEED_TO_NEXT_QUESTION)" .-> proceed_next_question
+
+    %% Non-advancing Handlers return to candidate
+    generate_follow_up --> END
+    handle_hint --> END
+    handle_clarification --> END
+
+    %% Question Progression Completion Routing
+    proceed_next_question -. "current_index >= total_questions\n(interview_status == completed)" .-> generate_final_report
+    proceed_next_question -. "has more questions\n(end)" .-> END
+
+    handle_skip -. "current_index >= total_questions\n(interview_status == completed)" .-> generate_final_report
+    handle_skip -. "has more questions\n(end)" .-> END
+
+    %% Termination Path
+    handle_end --> generate_final_report
+    generate_final_report --> END
