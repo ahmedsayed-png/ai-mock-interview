@@ -2,7 +2,7 @@ export type ExperienceLevel = 'entry' | 'junior' | 'mid' | 'senior' | 'lead' | '
 export type InterviewType = 'technical' | 'behavioral' | 'mixed';
 export type InterviewStatus = 'planned' | 'ready' | 'in_progress' | 'completed' | 'failed' | 'cancelled';
 export type QuestionStatus = 'pending' | 'in_progress' | 'answered' | 'skipped';
-export type CandidateIntent = 'ANSWER' | 'UNCLEAR' | 'HINT' | 'SKIP' | 'END';
+export type CandidateIntent = 'ANSWER' | 'UNCLEAR' | 'HINT' | 'REPEAT' | 'SKIP' | 'END';
 
 export interface InterviewCreateRequest {
   candidate_name: string;
@@ -12,6 +12,9 @@ export interface InterviewCreateRequest {
   language?: string;
   number_of_questions: number;
   interview_duration?: number;
+  candidate_email?: string;
+  chat_session_id?: string;
+  erpnext_job_opening?: string;
 }
 
 export interface InterviewPlanSummary {
@@ -32,6 +35,12 @@ export interface InterviewSessionItem {
   interview_duration?: number;
   interview_status: InterviewStatus;
   plan_summary?: InterviewPlanSummary;
+  candidate_email?: string;
+  erpnext_job_opening?: string;
+  erpnext_job_applicant?: string;
+  erpnext_assessment_id?: string;
+  erpnext_interview_id?: string;
+  erpnext_sync_status?: string;
   created_at: string;
 }
 
@@ -91,6 +100,13 @@ export interface InterviewDetail {
   interview_status: InterviewStatus;
   interview_plan?: InterviewPlan;
   questions: InterviewQuestion[];
+  candidate_email?: string;
+  erpnext_job_opening?: string;
+  erpnext_job_applicant?: string;
+  erpnext_assessment_id?: string;
+  erpnext_interview_id?: string;
+  erpnext_interview_round?: string;
+  erpnext_sync_status?: string;
   created_at: string;
   updated_at: string;
   completed_at?: string;

@@ -23,6 +23,8 @@ class InterviewSession(Base):
         index=True,
     )
     candidate_name: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    candidate_email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True, index=True)
+    chat_session_id: Mapped[Optional[str]] = mapped_column(String(120), nullable=True, index=True)
     job_role: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
     experience_level: Mapped[str] = mapped_column(String(50), nullable=False)
     interview_type: Mapped[str] = mapped_column(String(50), nullable=False)
@@ -36,6 +38,17 @@ class InterviewSession(Base):
         nullable=False,
         default="planned",
         index=True,
+    )
+    # ERPNext Recruitment references (nullable for standalone mock interviews)
+    erpnext_job_opening: Mapped[Optional[str]] = mapped_column(String(120), nullable=True, index=True)
+    erpnext_job_applicant: Mapped[Optional[str]] = mapped_column(String(120), nullable=True, index=True)
+    erpnext_assessment_id: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    erpnext_interview_id: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    erpnext_interview_round: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    erpnext_sync_status: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False,
+        default="not_applicable",
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

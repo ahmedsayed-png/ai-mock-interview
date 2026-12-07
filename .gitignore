@@ -54,6 +54,9 @@ Thumbs.db
 *.sqlite3
 *.db
 
+# Private uploaded resume storage
+data/
+
 # Logs
 logs/
 *.log

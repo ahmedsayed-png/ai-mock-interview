@@ -13,6 +13,8 @@ def route_by_intent(state: InterviewState) -> str:
 
     if intent_val == CandidateIntent.HINT.value:
         return "handle_hint"
+    if intent_val == CandidateIntent.REPEAT.value:
+        return "handle_repeat"
     if intent_val == CandidateIntent.UNCLEAR.value:
         return "handle_clarification"
     if intent_val == CandidateIntent.SKIP.value:

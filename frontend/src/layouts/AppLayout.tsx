@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Bot, PlusCircle, LayoutDashboard, Sparkles, Activity } from 'lucide-react';
+import { Bot, PlusCircle, LayoutDashboard, Sparkles, Activity, ShieldCheck, FileText, Target, Map, BarChart2 } from 'lucide-react';
 import { cn } from '../utils/cn';
 
 export function AppLayout({ children }: { children: React.ReactNode }) {
@@ -36,24 +36,89 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           </Link>
 
           {/* Nav Links */}
-          <nav className="flex items-center gap-2 sm:gap-3">
+          <nav className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto">
             <Link
               to="/"
               className={cn(
-                'flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium transition-colors',
+                'flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap',
                 isCurrent('/')
                   ? 'bg-brand-surface-light text-white border border-brand-border'
                   : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
               )}
             >
               <LayoutDashboard className="w-4 h-4" />
-              <span>Dashboard</span>
+              <span className="hidden md:inline">Dashboard</span>
+            </Link>
+
+            <Link
+              to="/resume-analysis"
+              className={cn(
+                'flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap',
+                isCurrent('/resume-analysis')
+                  ? 'bg-brand-surface-light text-white border border-brand-border'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
+              )}
+            >
+              <FileText className="w-4 h-4" />
+              <span>Resume</span>
+            </Link>
+
+            <Link
+              to="/skill-gaps"
+              className={cn(
+                'flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap',
+                isCurrent('/skill-gaps')
+                  ? 'bg-brand-surface-light text-white border border-brand-border'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
+              )}
+            >
+              <Target className="w-4 h-4" />
+              <span>Skill Gaps</span>
+            </Link>
+
+            <Link
+              to="/roadmap"
+              className={cn(
+                'flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap',
+                isCurrent('/roadmap')
+                  ? 'bg-brand-surface-light text-white border border-brand-border'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
+              )}
+            >
+              <Map className="w-4 h-4" />
+              <span>Roadmap</span>
+            </Link>
+
+            <Link
+              to="/performance"
+              className={cn(
+                'flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap',
+                isCurrent('/performance')
+                  ? 'bg-brand-surface-light text-white border border-brand-border'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
+              )}
+            >
+              <BarChart2 className="w-4 h-4" />
+              <span>Performance</span>
+            </Link>
+
+            <Link
+              to="/governance"
+              className={cn(
+                'flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap',
+                isCurrent('/governance')
+                  ? 'bg-brand-surface-light text-white border border-brand-border'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
+              )}
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span className="hidden lg:inline">Governance</span>
             </Link>
 
             <Link
               to="/create"
               className={cn(
-                'flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all shadow-sm',
+                'flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium transition-all shadow-sm whitespace-nowrap',
                 'bg-brand-primary hover:bg-brand-primary-hover text-white shadow-brand-primary/20'
               )}
             >

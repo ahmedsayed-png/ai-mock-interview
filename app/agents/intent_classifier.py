@@ -8,6 +8,7 @@ from app.api.schemas.common import CandidateIntent
 from app.api.schemas.evaluation import IntentClassificationResult
 from app.core.config import settings
 from app.core.logging import get_logger
+from app.core.security import PromptInjectionGuard
 from app.prompts.intent import INTENT_SYSTEM_PROMPT, INTENT_USER_PROMPT
 
 logger = get_logger(__name__)
@@ -21,6 +22,10 @@ _FAST_COMMAND_PATTERNS = {
     ),
     CandidateIntent.HINT: re.compile(
         r"^(hint|hints|clue|give\s+me\s+a\s+hint|can\s+i\s+get\s+a\s+hint(\s+please)?|hint\s+please|please\s+give\s+me\s+a\s+hint|any\s+hints|i\s+need\s+a\s+hint)[\s?!.]*$",
+        re.IGNORECASE,
+    ),
+    CandidateIntent.REPEAT: re.compile(
+        r"^(repeat|repeat\s+(the\s+)?question|say\s+that\s+again|come\s+again|pardon|what\s+was\s+the\s+question)[\s?!.]*$",
         re.IGNORECASE,
     ),
     CandidateIntent.END: re.compile(
@@ -53,7 +58,7 @@ class IntentClassifier:
         current_question: str = "",
         language: str = "English",
     ) -> IntentClassificationResult:
-        cleaned = candidate_message.strip()
+        cleaned = PromptInjectionGuard.sanitize(candidate_message)
 
         # Check empty or whitespace
         if not cleaned:
@@ -61,6 +66,15 @@ class IntentClassifier:
                 intent=CandidateIntent.UNCLEAR,
                 confidence=1.0,
                 reasoning="Candidate provided an empty message.",
+            )
+
+        is_suspicious, reason = PromptInjectionGuard.inspect(cleaned)
+        if is_suspicious and settings.PROMPT_INJECTION_BLOCK:
+            logger.warning(f"Prompt injection detected in candidate message: {reason}")
+            return IntentClassificationResult(
+                intent=CandidateIntent.UNCLEAR,
+                confidence=1.0,
+                reasoning="Message flagged by prompt injection guard; requesting clarification.",
             )
 
         # 1. Fast deterministic check for unambiguous commands

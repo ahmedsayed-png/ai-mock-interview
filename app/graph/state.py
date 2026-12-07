@@ -42,3 +42,9 @@ class InterviewState(TypedDict, total=False):
     # Lifecycle status & final report
     interview_status: str
     final_report: Optional[Dict[str, Any]]
+
+    # ERPNext Recruitment Context
+    candidate_email: Optional[str]
+    erpnext_job_opening: Optional[str]
+    erpnext_job_applicant: Optional[str]
+    erpnext_required_skills: Optional[List[str]]

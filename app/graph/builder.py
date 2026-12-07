@@ -14,6 +14,7 @@ from app.graph.nodes.execution import (
     handle_clarification_node,
     handle_end_node,
     handle_hint_node,
+    handle_repeat_node,
     handle_skip_node,
     proceed_next_question_node,
 )
@@ -82,6 +83,7 @@ def build_interview_graph(checkpointer: Optional[Any] = None) -> Any:
 
     # 5. Register Exception / Intent Handler Nodes
     builder.add_node("handle_hint", handle_hint_node)
+    builder.add_node("handle_repeat", handle_repeat_node)
     builder.add_node("handle_clarification", handle_clarification_node)
     builder.add_node("handle_skip", handle_skip_node)
     builder.add_node("handle_end", handle_end_node)
@@ -111,6 +113,7 @@ def build_interview_graph(checkpointer: Optional[Any] = None) -> Any:
         {
             "dispatch_answer": "dispatch_answer",
             "handle_hint": "handle_hint",
+            "handle_repeat": "handle_repeat",
             "handle_clarification": "handle_clarification",
             "handle_skip": "handle_skip",
             "handle_end": "handle_end",
@@ -141,8 +144,9 @@ def build_interview_graph(checkpointer: Optional[Any] = None) -> Any:
     # Follow-up -> return to candidate interaction
     builder.add_edge("generate_follow_up", END)
 
-    # Hint / Clarification -> return to candidate interaction
+    # Hint / Repeat / Clarification -> return to candidate interaction
     builder.add_edge("handle_hint", END)
+    builder.add_edge("handle_repeat", END)
     builder.add_edge("handle_clarification", END)
 
     # Progression / Skip -> check if completed

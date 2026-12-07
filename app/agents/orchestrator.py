@@ -9,7 +9,10 @@ from app.api.schemas.interview import (
     CandidateMessageResponse,
     InterviewQuestionResponse,
 )
+from app.core.config import settings
 from app.core.logging import get_logger
+from app.core.observability import track_agent_execution
+from app.core.security import PromptInjectionGuard, record_audit_event
 from app.database.models.evaluation_report import EvaluationReport
 from app.database.models.interview_answer import InterviewAnswer
 from app.database.models.interview_question import InterviewQuestion
@@ -111,6 +114,29 @@ class InterviewOrchestrator:
         current_idx = session.current_question_index
         active_q = plan_questions[current_idx] if current_idx < len(plan_questions) else None
 
+        # Prompt injection protection & input sanitization
+        cleaned_message = PromptInjectionGuard.sanitize(candidate_message)
+        is_suspicious, reason = PromptInjectionGuard.inspect(cleaned_message)
+        if is_suspicious:
+            record_audit_event(
+                self.repository.db,
+                event_type="security_guard",
+                action="prompt_injection_detected",
+                actor=session.candidate_name,
+                session_id=session_id,
+                status_str="blocked" if settings.PROMPT_INJECTION_BLOCK else "flagged",
+                details={"reason": reason},
+            )
+            if settings.PROMPT_INJECTION_BLOCK:
+                return CandidateMessageResponse(
+                    response_message="Your message could not be processed as an interview response. Please answer the current interview question directly.",
+                    current_question=None,
+                    current_question_index=current_idx,
+                    intent="UNCLEAR",
+                    interview_status=session.interview_status,
+                    is_completed=False,
+                )
+
         # Build execution input state
         input_state: InterviewState = {
             "session_id": session_id,
@@ -202,6 +228,14 @@ class InterviewOrchestrator:
         # Update session pointer
         session.current_question_index = new_q_index
         self.repository.update_session(session)
+
+        # Trigger ERPNext synchronization upon completion
+        if new_status == "completed" and (settings.ERPNEXT_ENABLED or session.erpnext_job_opening):
+            try:
+                from app.services.erpnext_sync_service import ERPNextSyncService
+                ERPNextSyncService(self.repository.db).sync_completed_session(session)
+            except Exception as sync_exc:
+                logger.warning(f"Post-completion ERPNext sync failed for {session_id}: {sync_exc}")
 
         # Format question response
         current_q_resp = None
@@ -305,5 +339,12 @@ class InterviewOrchestrator:
         session.interview_status = "completed"
         session.completed_at = datetime.now(timezone.utc)
         self.repository.update_session(session)
+
+        if settings.ERPNEXT_ENABLED or session.erpnext_job_opening:
+            try:
+                from app.services.erpnext_sync_service import ERPNextSyncService
+                ERPNextSyncService(self.repository.db).sync_completed_session(session)
+            except Exception as sync_exc:
+                logger.warning(f"End-interview ERPNext sync failed for {session_id}: {sync_exc}")
 
         return persisted_report

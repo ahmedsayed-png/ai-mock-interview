@@ -66,6 +66,18 @@ class InterviewRepository:
         self.db.refresh(session)
         return session
 
+    def get_active_session_by_chat_id(self, chat_session_id: str) -> Optional[InterviewSession]:
+        """Return an active (planned/ready/in_progress) session for a chat_session_id to prevent duplicates."""
+        return (
+            self.db.query(InterviewSession)
+            .filter(
+                InterviewSession.chat_session_id == chat_session_id,
+                InterviewSession.interview_status.in_(["planned", "ready", "in_progress"]),
+            )
+            .order_by(InterviewSession.created_at.desc())
+            .first()
+        )
+
     def create_questions(self, questions: List[InterviewQuestion]) -> List[InterviewQuestion]:
         """Bulk persist interview questions."""
         self.db.add_all(questions)

@@ -197,6 +197,30 @@ def handle_hint_node(state: InterviewState) -> Dict[str, Any]:
     }
 
 
+def handle_repeat_node(state: InterviewState) -> Dict[str, Any]:
+    """Graph node: Repeat the current active question without advancing or penalizing."""
+    current_q = state.get("current_question") or {}
+    current_idx = state.get("current_question_index", 0)
+    total_q = state.get("number_of_questions", 0)
+    question_text = current_q.get("question_text", "No active question available.")
+    repeat_msg = f"Sure, here is question {current_idx + 1} of {total_q} again:\n\n{question_text}"
+
+    conv_history = list(state.get("conversation_history") or [])
+    conv_history.append(
+        {
+            "role": "interviewer",
+            "content": repeat_msg,
+            "question_index": current_idx,
+            "question_id": current_q.get("question_id"),
+        }
+    )
+
+    return {
+        "response_message": repeat_msg,
+        "conversation_history": conv_history,
+    }
+
+
 def handle_clarification_node(state: InterviewState) -> Dict[str, Any]:
     """Graph node: Request clarification without advancing the question."""
     current_q = state.get("current_question") or {}

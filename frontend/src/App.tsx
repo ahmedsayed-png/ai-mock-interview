@@ -7,6 +7,11 @@ import { InterviewLobbyPage } from './pages/InterviewLobbyPage';
 import { InterviewWorkspacePage } from './pages/InterviewWorkspacePage';
 import { InterviewReportPage } from './pages/InterviewReportPage';
 import { InterviewHistoryPage } from './pages/InterviewHistoryPage';
+import { GovernancePage } from './pages/GovernancePage';
+import { ResumeAnalysisPage } from './pages/ResumeAnalysisPage';
+import { SkillGapAnalysisPage } from './pages/SkillGapAnalysisPage';
+import { LearningRoadmapPage } from './pages/LearningRoadmapPage';
+import { InterviewPerformancePage } from './pages/InterviewPerformancePage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -29,6 +34,11 @@ export function App() {
             <Route path="/interviews/:sessionId/workspace" element={<InterviewWorkspacePage />} />
             <Route path="/interviews/:sessionId/report" element={<InterviewReportPage />} />
             <Route path="/interviews/:sessionId/history" element={<InterviewHistoryPage />} />
+            <Route path="/governance" element={<GovernancePage />} />
+            <Route path="/resume-analysis" element={<ResumeAnalysisPage />} />
+            <Route path="/skill-gaps" element={<SkillGapAnalysisPage />} />
+            <Route path="/roadmap" element={<LearningRoadmapPage />} />
+            <Route path="/performance" element={<InterviewPerformancePage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </AppLayout>

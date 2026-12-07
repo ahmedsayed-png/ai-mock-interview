@@ -5,6 +5,11 @@ from app.database.models.interview_session import InterviewSession
 from app.database.models.interview_question import InterviewQuestion
 from app.database.models.interview_answer import InterviewAnswer
 from app.database.models.evaluation_report import EvaluationReport
+from app.database.models.erpnext_sync import ErpNextSyncRecord
+from app.database.models.governance import AuditLog, HumanApprovalRequest, LLMUsageMetric
+from app.database.models.resume import Resume, ResumeJobAnalysis
+from app.database.models.skill_gap import SkillGapAnalysis
+from app.database.models.learning_roadmap import LearningRoadmap, LearningRoadmapTask
 
 __all__ = [
     "Base",
@@ -12,4 +17,13 @@ __all__ = [
     "InterviewQuestion",
     "InterviewAnswer",
     "EvaluationReport",
+    "ErpNextSyncRecord",
+    "HumanApprovalRequest",
+    "AuditLog",
+    "LLMUsageMetric",
+    "Resume",
+    "ResumeJobAnalysis",
+    "SkillGapAnalysis",
+    "LearningRoadmap",
+    "LearningRoadmapTask",
 ]

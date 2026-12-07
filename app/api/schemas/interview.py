@@ -99,6 +99,21 @@ class InterviewCreateRequest(BaseModel):
         le=180,
         description="Target interview duration in minutes",
     )
+    candidate_email: Optional[str] = Field(
+        default=None,
+        max_length=255,
+        description="Optional candidate email for ERPNext Job Applicant matching",
+    )
+    chat_session_id: Optional[str] = Field(
+        default=None,
+        max_length=120,
+        description="Optional conversational session ID to prevent duplicate active sessions",
+    )
+    erpnext_job_opening: Optional[str] = Field(
+        default=None,
+        max_length=120,
+        description="Optional explicit ERPNext Job Opening ID",
+    )
 
     @field_validator("candidate_name", "job_role", "language")
     @classmethod
@@ -147,6 +162,12 @@ class InterviewSessionResponse(BaseModel):
     interview_duration: Optional[int] = None
     interview_status: str
     plan_summary: Optional[InterviewPlanSummaryResponse] = None
+    candidate_email: Optional[str] = None
+    erpnext_job_opening: Optional[str] = None
+    erpnext_job_applicant: Optional[str] = None
+    erpnext_assessment_id: Optional[str] = None
+    erpnext_interview_id: Optional[str] = None
+    erpnext_sync_status: Optional[str] = None
     created_at: datetime
 
 
@@ -166,6 +187,13 @@ class InterviewDetailResponse(BaseModel):
     interview_status: str
     interview_plan: Optional[InterviewPlan] = None
     questions: List[InterviewQuestionResponse] = Field(default_factory=list)
+    candidate_email: Optional[str] = None
+    erpnext_job_opening: Optional[str] = None
+    erpnext_job_applicant: Optional[str] = None
+    erpnext_assessment_id: Optional[str] = None
+    erpnext_interview_id: Optional[str] = None
+    erpnext_interview_round: Optional[str] = None
+    erpnext_sync_status: Optional[str] = None
     created_at: datetime
     updated_at: datetime
     completed_at: Optional[datetime] = None

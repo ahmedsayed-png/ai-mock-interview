@@ -318,7 +318,17 @@ export function InterviewReportPage() {
           <Calendar className="w-3.5 h-3.5" />
           <span>Report generated {formatDate(report.created_at)}</span>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Link to={`/skill-gaps?session_id=${sessionId}`}>
+            <Button variant="primary" size="sm">
+              Analyze Skill Gaps
+            </Button>
+          </Link>
+          <Link to={`/roadmap?session_id=${sessionId}`}>
+            <Button variant="outline" size="sm">
+              Learning Roadmap
+            </Button>
+          </Link>
           <Link to="/">
             <Button variant="outline" size="sm">
               Return to Dashboard

@@ -4,13 +4,21 @@ from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.routes.erpnext import router as erpnext_router
+from app.api.routes.governance import router as governance_router
 from app.api.routes.interviews import router as interviews_router
+from app.api.routes.performance import router as performance_router
 from app.api.routes.reports import router as reports_router
+from app.api.routes.resumes import router as resumes_router
+from app.api.routes.roadmap import router as roadmap_router
+from app.api.routes.skill_gaps import router as skill_gaps_router
 from app.api.schemas.health import HealthResponse
 from app.core.config import settings
 from app.core.logging import get_logger, setup_logging
+from app.core.observability import configure_observability
 from app.database.connection import check_db_connection
 from app.graph.checkpointer import close_checkpointer
+from app.mcp.router import router as mcp_router
 
 logger = get_logger(__name__)
 
@@ -19,6 +27,7 @@ logger = get_logger(__name__)
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """Application lifespan manager: initialize logging, verify DB connectivity."""
     setup_logging()
+    configure_observability()
     logger.info(
         f"Starting AI Mock Interview Simulator API [env={settings.APP_ENV}, "
         f"model={settings.GEMINI_MODEL}]"
@@ -95,6 +104,14 @@ def create_application() -> FastAPI:
     # Include API routers
     app.include_router(interviews_router, prefix="/api/v1")
     app.include_router(reports_router, prefix="/api/v1")
+    app.include_router(erpnext_router, prefix="/api/v1")
+    app.include_router(governance_router, prefix="/api/v1")
+    app.include_router(resumes_router, prefix="/api/v1")
+    app.include_router(skill_gaps_router, prefix="/api/v1")
+    app.include_router(roadmap_router, prefix="/api/v1")
+    app.include_router(performance_router, prefix="/api/v1")
+    if settings.MCP_ENABLED:
+        app.include_router(mcp_router)
 
     return app
 

@@ -49,6 +49,7 @@ class CandidateIntent(str, Enum):
     ANSWER = "ANSWER"
     UNCLEAR = "UNCLEAR"
     HINT = "HINT"
+    REPEAT = "REPEAT"
     SKIP = "SKIP"
     END = "END"
 
