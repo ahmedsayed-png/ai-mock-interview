@@ -1,4 +1,5 @@
 import { apiRequest } from './api';
+import { JobOpeningsListResponse } from '../types/interview';
 import {
   CompletedInterviewSummary,
   LearningRoadmap,
@@ -7,8 +8,10 @@ import {
   ResumeCompareResponse,
   ResumeItem,
   ResumeJobAnalysis,
+  RoadmapConfiguration,
   RoadmapProgress,
   RoadmapTask,
+  RoadmapWorkflowSession,
   SkillGapAnalysis,
 } from '../types/features';
 
@@ -16,6 +19,21 @@ export const featuresApi = {
   // --- ERPNext Job Openings ---
   async listErpnextJobOpenings(): Promise<{ configured: boolean; items: Array<Record<string, string>> }> {
     return apiRequest('/api/v1/erpnext/job-openings', { method: 'GET' });
+  },
+
+  async listJobOpeningsCatalog(params?: {
+    q?: string;
+    category?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<JobOpeningsListResponse & { erpnext_available?: boolean }> {
+    const query = new URLSearchParams();
+    if (params?.q) query.set('q', params.q);
+    if (params?.category) query.set('category', params.category);
+    if (params?.limit !== undefined) query.set('limit', params.limit.toString());
+    if (params?.offset !== undefined) query.set('offset', params.offset.toString());
+    const qs = query.toString() ? `?${query.toString()}` : '';
+    return apiRequest(`/api/v1/job-openings${qs}`, { method: 'GET' });
   },
 
   // --- Resume Analysis ---
@@ -81,12 +99,62 @@ export const featuresApi = {
     return apiRequest<SkillGapAnalysis>(`/api/v1/skill-gaps/session/${sessionId}`, { method: 'GET' });
   },
 
-  // --- Learning Roadmap ---
+  // --- Learning Roadmap (User-Controlled Track Selection) ---
+  async analyzeRoadmapTracks(payload: {
+    job_title?: string;
+    resume_id?: string;
+    resume_analysis_id?: string;
+    skill_gap_analysis_id?: string;
+  }): Promise<RoadmapWorkflowSession> {
+    return apiRequest<RoadmapWorkflowSession>('/api/v1/roadmap/analyze', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async getActiveRoadmapWorkflow(): Promise<RoadmapWorkflowSession> {
+    return apiRequest<RoadmapWorkflowSession>('/api/v1/roadmap/workflow/active', {
+      method: 'GET',
+    });
+  },
+
+  async selectRoadmapTrack(
+    workflowId: string,
+    payload: { track_name: string; custom_track_description?: string }
+  ): Promise<RoadmapWorkflowSession> {
+    return apiRequest<RoadmapWorkflowSession>(`/api/v1/roadmap/workflow/${workflowId}/select-track`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async configureRoadmapWorkflow(
+    workflowId: string,
+    payload: RoadmapConfiguration
+  ): Promise<RoadmapWorkflowSession> {
+    return apiRequest<RoadmapWorkflowSession>(`/api/v1/roadmap/workflow/${workflowId}/configure`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async generateConfirmedRoadmap(
+    workflowId: string,
+    regenerate = true
+  ): Promise<LearningRoadmap> {
+    return apiRequest<LearningRoadmap>(`/api/v1/roadmap/workflow/${workflowId}/generate`, {
+      method: 'POST',
+      body: JSON.stringify({ regenerate }),
+    });
+  },
+
   async generateRoadmap(payload: {
     skill_gap_analysis_id?: string;
     resume_analysis_id?: string;
     session_id?: string;
     job_role?: string;
+    workflow_session_id?: string;
+    confirmed_track_selection?: boolean;
     regenerate?: boolean;
   }): Promise<LearningRoadmap> {
     return apiRequest<LearningRoadmap>('/api/v1/roadmap/generate', {

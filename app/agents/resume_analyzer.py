@@ -3,7 +3,6 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_google_genai import ChatGoogleGenerativeAI
 from sqlalchemy.orm import Session
 
 from app.api.schemas.resume import (
@@ -17,6 +16,7 @@ from app.api.schemas.resume import (
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.core.observability import track_agent_execution
+from app.core.resilience import get_routed_chat_model
 from app.core.security import PromptInjectionGuard
 from app.prompts.resume import (
     JD_EXTRACT_SYSTEM_PROMPT,
@@ -177,11 +177,14 @@ class ResumeAnalyzer:
             "mock-api-key-for-testing",
         ):
             return None
-        return ChatGoogleGenerativeAI(
-            model=settings.GEMINI_MODEL,
-            google_api_key=settings.GEMINI_API_KEY,
-            temperature=0.1,
-        )
+        try:
+            return get_routed_chat_model(
+                agent_name="ResumeAnalyzer",
+                temperature=0.1,
+                requires_structured_output=True,
+            )
+        except Exception:
+            return None
 
     def extract_resume_profile(
         self,

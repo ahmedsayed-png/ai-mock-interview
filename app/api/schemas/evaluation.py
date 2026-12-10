@@ -1,3 +1,4 @@
+from enum import Enum
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, ConfigDict, Field
 from app.api.schemas.common import CandidateIntent, OptimizerDecision
@@ -80,3 +81,69 @@ class FinalReportStructured(BaseModel):
     learning_plan: Dict[str, Any] = Field(description="Personalized step-by-step learning roadmap")
     suggested_revision_topics: List[str] = Field(description="Topics recommended for study and revision")
     final_feedback: str = Field(description="Encouraging and constructive concluding feedback")
+
+
+class AdaptiveAction(str, Enum):
+    """Structured decision actions for the adaptive interview decision node."""
+    NEXT_EXISTING_QUESTION = "NEXT_EXISTING_QUESTION"
+    GENERATE_ADAPTIVE_QUESTION = "GENERATE_ADAPTIVE_QUESTION"
+    REVISIT_WEAK_TOPIC = "REVISIT_WEAK_TOPIC"
+    INCREASE_DIFFICULTY = "INCREASE_DIFFICULTY"
+    DECREASE_DIFFICULTY = "DECREASE_DIFFICULTY"
+    COMPLETE_INTERVIEW = "COMPLETE_INTERVIEW"
+
+
+class DifficultyDirection(str, Enum):
+    """Direction of difficulty adjustment across interview turns."""
+    INCREASE = "increase"
+    MAINTAIN = "maintain"
+    DECREASE = "decrease"
+
+
+class AdaptiveDecision(BaseModel):
+    """Validated structured output from the adaptive interview decision node."""
+    action: AdaptiveAction = Field(description="Chosen next step for the interview")
+    difficulty_direction: DifficultyDirection = Field(
+        default=DifficultyDirection.MAINTAIN,
+        description="Whether to increase, maintain, or decrease difficulty",
+    )
+    target_difficulty: str = Field(
+        default="medium",
+        description="Target difficulty level: easy, medium, hard, or advanced",
+    )
+    target_competency: Optional[str] = Field(
+        default=None,
+        description="Target skill or competency to assess next",
+    )
+    target_question_index: Optional[int] = Field(
+        default=None,
+        description="Index of an existing unused planned question if selecting one",
+    )
+    reasoning: str = Field(
+        default="",
+        description="Concise justification based on performance trends, strengths, and weaknesses",
+    )
+    requested_tool: Optional[str] = Field(
+        default=None,
+        description="Optional tool name to invoke before finalizing decision",
+    )
+    requested_tool_args: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Optional arguments for requested_tool",
+    )
+
+
+class AdaptiveQuestionPayload(BaseModel):
+    """Structured output for generating an adaptive non-duplicate interview question."""
+    question_text: str = Field(min_length=5, description="Full prompt text for the adapted question")
+    skill: str = Field(min_length=2, description="Target skill or competency evaluated")
+    difficulty: str = Field(description="Difficulty rating: easy, medium, hard, or advanced")
+    question_type: str = Field(description="Type of question (technical, behavioral, situational, etc.)")
+    expected_answer_elements: List[str] = Field(
+        min_length=1,
+        description="Key points or concepts expected in a strong answer",
+    )
+    evaluation_criteria: List[str] = Field(
+        min_length=1,
+        description="Scoring criteria / rubric for evaluating the adapted question",
+    )

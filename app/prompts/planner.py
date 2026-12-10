@@ -33,4 +33,6 @@ PLANNER_USER_PROMPT = """Create a structured interview plan for the following ca
 - Number of Questions: {number_of_questions}
 - Target Duration: {interview_duration} minutes
 
-Ensure you generate exactly {number_of_questions} questions, cover the required competencies, and assign progressive difficulty appropriate for a {experience_level} {job_role}."""
+Ensure you generate exactly {number_of_questions} questions, cover the required competencies, and assign progressive difficulty appropriate for a {experience_level} {job_role}.
+{erpnext_context}
+{exclusion_context}"""

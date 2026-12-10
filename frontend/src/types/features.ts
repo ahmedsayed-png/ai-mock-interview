@@ -157,6 +157,47 @@ export interface RoadmapTask {
   completed_at?: string;
 }
 
+export interface CareerTrackSuggestion {
+  track_name: string;
+  short_description: string;
+  required_skills: string[];
+  user_has_skills: string[];
+  missing_skills: string[];
+  estimated_difficulty: 'beginner' | 'intermediate' | 'advanced';
+  estimated_duration: string;
+  recommendation_reason: string;
+  is_top_recommended: boolean;
+}
+
+export interface RoadmapConfiguration {
+  skill_level: 'beginner' | 'intermediate' | 'advanced';
+  learning_goal: string;
+  hours_per_week: number;
+  preferred_duration_weeks: number;
+  learning_preference: 'theory' | 'practical' | 'balanced';
+}
+
+export interface RoadmapWorkflowSession {
+  id: string;
+  candidate_id: string;
+  input_source: string;
+  original_job_title?: string | null;
+  resume_id?: string | null;
+  resume_analysis_id?: string | null;
+  skill_gap_analysis_id?: string | null;
+  extracted_skills: string[];
+  missing_skills: string[];
+  experience_level: string;
+  suggested_tracks: CareerTrackSuggestion[];
+  selected_track?: CareerTrackSuggestion | null;
+  selection_confirmed_at?: string | null;
+  roadmap_config?: RoadmapConfiguration | null;
+  workflow_status: 'awaiting_track_selection' | 'track_selected' | 'configured' | 'completed' | string;
+  roadmap_id?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface LearningRoadmap {
   id: string;
   candidate_id: string;
@@ -177,6 +218,12 @@ export interface LearningRoadmap {
   estimated_total_hours: number;
   overall_progress_pct: number;
   is_active: boolean;
+  workflow_session_id?: string | null;
+  selected_track_name?: string | null;
+  selected_track_description?: string | null;
+  roadmap_config?: RoadmapConfiguration | null;
+  selection_confirmed_at?: string | null;
+  irrelevant_completed_tasks?: Array<{ task_key: string; title: string; skill_name: string }>;
   tasks: RoadmapTask[];
   created_at: string;
   updated_at: string;

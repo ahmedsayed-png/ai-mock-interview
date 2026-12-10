@@ -12,6 +12,8 @@ import { ResumeAnalysisPage } from './pages/ResumeAnalysisPage';
 import { SkillGapAnalysisPage } from './pages/SkillGapAnalysisPage';
 import { LearningRoadmapPage } from './pages/LearningRoadmapPage';
 import { InterviewPerformancePage } from './pages/InterviewPerformancePage';
+import { AgentActivityPage } from './pages/AgentActivityPage';
+import { ApiManagementPage } from './pages/ApiManagementPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -39,6 +41,9 @@ export function App() {
             <Route path="/skill-gaps" element={<SkillGapAnalysisPage />} />
             <Route path="/roadmap" element={<LearningRoadmapPage />} />
             <Route path="/performance" element={<InterviewPerformancePage />} />
+            <Route path="/agent-activity" element={<AgentActivityPage />} />
+            <Route path="/agent-activity/:sessionId" element={<AgentActivityPage />} />
+            <Route path="/api-management" element={<ApiManagementPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </AppLayout>

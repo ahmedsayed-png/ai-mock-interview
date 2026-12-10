@@ -1,13 +1,13 @@
 import re
-from typing import Optional
+from typing import Any, Dict, List, Optional
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_google_genai import ChatGoogleGenerativeAI
 
 from app.api.schemas.common import CandidateIntent
 from app.api.schemas.evaluation import IntentClassificationResult
 from app.core.config import settings
 from app.core.logging import get_logger
+from app.core.resilience import classify_error_category, get_routed_chat_model, invoke_structured_llm
 from app.core.security import PromptInjectionGuard
 from app.prompts.intent import INTENT_SYSTEM_PROMPT, INTENT_USER_PROMPT
 
@@ -44,12 +44,10 @@ class IntentClassifier:
     def _get_llm(self) -> BaseChatModel:
         if self._custom_llm is not None:
             return self._custom_llm
-        if not settings.GEMINI_API_KEY:
-            raise RuntimeError("GEMINI_API_KEY is not configured for IntentClassifier.")
-        return ChatGoogleGenerativeAI(
-            model=settings.GEMINI_MODEL,
-            google_api_key=settings.GEMINI_API_KEY,
+        return get_routed_chat_model(
+            agent_name="IntentClassifier",
             temperature=0.0,
+            requires_structured_output=True,
         )
 
     def classify_intent(
@@ -57,6 +55,7 @@ class IntentClassifier:
         candidate_message: str,
         current_question: str = "",
         language: str = "English",
+        recent_history: Optional[List[Dict[str, Any]]] = None,
     ) -> IntentClassificationResult:
         cleaned = PromptInjectionGuard.sanitize(candidate_message)
 
@@ -88,15 +87,29 @@ class IntentClassifier:
                 )
 
         # 2. Contextual classification via Gemini structured output
+        self.last_trace: Optional[Dict[str, Any]] = None
         try:
             llm = self._get_llm()
-            structured_llm = llm.with_structured_output(IntentClassificationResult)
+
+            bounded_history = (recent_history or [])[-6:]
+            if bounded_history:
+                history_lines = []
+                for turn in bounded_history:
+                    role = str(turn.get("role", "speaker")).capitalize()
+                    content = str(turn.get("content", "")).strip()
+                    if content:
+                        tag = " (Follow-up)" if turn.get("is_follow_up") else ""
+                        history_lines.append(f"- [{role}{tag}]: {content[:300]}")
+                recent_conv_str = "\n".join(history_lines) or "No prior turns."
+            else:
+                recent_conv_str = "No prior turns."
 
             messages = [
                 SystemMessage(
                     content=INTENT_SYSTEM_PROMPT.format(
                         current_question=current_question,
                         language=language,
+                        recent_conversation=recent_conv_str,
                     )
                 ),
                 HumanMessage(
@@ -106,23 +119,31 @@ class IntentClassifier:
                 ),
             ]
 
-            result = structured_llm.invoke(messages)
-            if isinstance(result, IntentClassificationResult):
-                logger.info(f"Classified intent via LLM: {result.intent.value} (conf={result.confidence:.2f})")
-                return result
-            if isinstance(result, dict):
-                return IntentClassificationResult.model_validate(result)
-
-            logger.warning(f"Unexpected return type from LLM intent classifier: {type(result)}. Defaulting to ANSWER.")
-            return IntentClassificationResult(
-                intent=CandidateIntent.ANSWER,
-                confidence=0.7,
-                reasoning="Default fallback to answer.",
+            result, trace_meta = invoke_structured_llm(
+                llm,
+                IntentClassificationResult,
+                messages,
+                agent_name="IntentClassifier",
             )
+            self.last_trace = trace_meta
+            logger.info(f"Classified intent via LLM: {result.intent.value} (conf={result.confidence:.2f})")
+            return result
         except Exception as exc:
-            logger.error(f"Error classifying intent with LLM: {exc}. Falling back to ANSWER.", exc_info=True)
+            err_cat = classify_error_category(exc)
+            self.last_trace = {
+                "agent": "IntentClassifier",
+                "status": err_cat,
+                "attempts": 1,
+                "latency_ms": 0.0,
+                "prompt_tokens": None,
+                "completion_tokens": None,
+                "tokens_available": False,
+                "error_category": err_cat,
+                "error": str(exc)[:180],
+            }
+            logger.error(f"Error classifying intent with LLM ({err_cat}): {exc}. Falling back to ANSWER.", exc_info=True)
             return IntentClassificationResult(
                 intent=CandidateIntent.ANSWER,
                 confidence=0.5,
-                reasoning=f"Fallback due to classification error: {exc}",
+                reasoning=f"Fallback due to classification error ({err_cat}): {exc}",
             )

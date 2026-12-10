@@ -9,7 +9,9 @@ from app.database.models.erpnext_sync import ErpNextSyncRecord
 from app.database.models.governance import AuditLog, HumanApprovalRequest, LLMUsageMetric
 from app.database.models.resume import Resume, ResumeJobAnalysis
 from app.database.models.skill_gap import SkillGapAnalysis
-from app.database.models.learning_roadmap import LearningRoadmap, LearningRoadmapTask
+from app.database.models.learning_roadmap import LearningRoadmap, LearningRoadmapTask, RoadmapWorkflowSession
+from app.database.models.question_history import InterviewQuestionHistory
+from app.database.models.agent_activity import AgentActivityEvent
 
 __all__ = [
     "Base",
@@ -26,4 +28,7 @@ __all__ = [
     "SkillGapAnalysis",
     "LearningRoadmap",
     "LearningRoadmapTask",
+    "RoadmapWorkflowSession",
+    "InterviewQuestionHistory",
+    "AgentActivityEvent",
 ]

@@ -1,12 +1,13 @@
 from typing import Any, Dict, List, Optional
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_google_genai import ChatGoogleGenerativeAI
 
 from app.api.schemas.evaluation import FinalReportStructured
 from app.core.config import settings
 from app.core.logging import get_logger
+from app.core.resilience import classify_error_category, get_routed_chat_model, invoke_structured_llm
 from app.prompts.report import REPORT_SYSTEM_PROMPT, REPORT_USER_PROMPT
+from app.tools.interview_tools import calculate_interview_statistics
 
 logger = get_logger(__name__)
 
@@ -20,12 +21,10 @@ class ReportGenerator:
     def _get_llm(self) -> BaseChatModel:
         if self._custom_llm is not None:
             return self._custom_llm
-        if not settings.GEMINI_API_KEY:
-            raise RuntimeError("GEMINI_API_KEY is not configured for ReportGenerator.")
-        return ChatGoogleGenerativeAI(
-            model=settings.GEMINI_MODEL,
-            google_api_key=settings.GEMINI_API_KEY,
+        return get_routed_chat_model(
+            agent_name="ReportGenerator",
             temperature=0.2,
+            requires_structured_output=True,
         )
 
     def generate_report(
@@ -46,16 +45,17 @@ class ReportGenerator:
         completed_count = len(completed_evals)
         skipped_count = len(skipped_questions)
 
-        if completed_evals:
-            tech_scores = [q.get("technical_score", 0.0) for q in completed_evals]
-            comm_scores = [q.get("communication_score", 0.0) for q in completed_evals]
-            avg_tech = sum(tech_scores) / len(tech_scores)
-            avg_comm = sum(comm_scores) / len(comm_scores)
-            overall = (avg_tech + avg_comm) / 2.0
-        else:
-            avg_tech = 0.0
-            avg_comm = 0.0
-            overall = 0.0
+        tech_scores = [float(q.get("technical_score", 0.0)) for q in completed_evals]
+        comm_scores = [float(q.get("communication_score", 0.0)) for q in completed_evals]
+        stats = calculate_interview_statistics.invoke({
+            "technical_scores": tech_scores,
+            "communication_scores": comm_scores,
+            "total_planned_questions": max(1, total_questions),
+            "skipped_count": skipped_count,
+        })
+        avg_tech = float(stats["average_technical_score"])
+        avg_comm = float(stats["average_communication_score"])
+        overall = float(stats["overall_average_score"])
 
         if total_questions > 0 and (completed_count + skipped_count) > 0:
             overall = (sum([q.get("average_score", 0.0) for q in completed_evals]) + 0.0 * skipped_count) / total_questions
@@ -104,26 +104,34 @@ class ReportGenerator:
             HumanMessage(content=user_msg),
         ]
 
-        llm = self._get_llm()
-        structured_llm = llm.with_structured_output(FinalReportStructured)
-
+        self.last_trace: Optional[Dict[str, Any]] = None
         try:
-            report_out = structured_llm.invoke(messages)
-            if isinstance(report_out, FinalReportStructured):
-                report_out.overall_score = round(overall, 1)
-                report_out.technical_score = round(avg_tech, 1)
-                report_out.communication_score = round(avg_comm, 1)
-                return report_out
-            if isinstance(report_out, dict):
-                report_out = FinalReportStructured.model_validate(report_out)
-                report_out.overall_score = round(overall, 1)
-                report_out.technical_score = round(avg_tech, 1)
-                report_out.communication_score = round(avg_comm, 1)
-                return report_out
-
-            raise ValueError(f"Unexpected report output type: {type(report_out)}")
+            llm = self._get_llm()
+            report_out, trace_meta = invoke_structured_llm(
+                llm,
+                FinalReportStructured,
+                messages,
+                agent_name="ReportGenerator",
+            )
+            self.last_trace = trace_meta
+            report_out.overall_score = round(overall, 1)
+            report_out.technical_score = round(avg_tech, 1)
+            report_out.communication_score = round(avg_comm, 1)
+            return report_out
         except Exception as exc:
-            logger.error(f"Failed to generate structured final report: {exc}", exc_info=True)
+            err_cat = classify_error_category(exc)
+            self.last_trace = {
+                "agent": "ReportGenerator",
+                "status": err_cat,
+                "attempts": 1,
+                "latency_ms": 0.0,
+                "prompt_tokens": None,
+                "completion_tokens": None,
+                "tokens_available": False,
+                "error_category": err_cat,
+                "error": str(exc)[:180],
+            }
+            logger.error(f"Failed to generate structured final report ({err_cat}): {exc}", exc_info=True)
             return FinalReportStructured(
                 summary=f"Interview completed for {candidate_name} as {job_role}. {completed_count} questions completed, {skipped_count} skipped.",
                 overall_score=round(overall, 1),

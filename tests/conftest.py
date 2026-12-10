@@ -56,6 +56,7 @@ def sample_create_request() -> InterviewCreateRequest:
     return InterviewCreateRequest(
         candidate_name="Alice Candidate",
         job_role="Senior Python Engineer",
+        erpnext_job_opening="HR-OPN-PY-001",
         experience_level=ExperienceLevel.SENIOR,
         interview_type=InterviewType.MIXED,
         language="English",

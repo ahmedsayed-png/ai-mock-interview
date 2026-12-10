@@ -141,7 +141,12 @@ def test_full_integrated_journey_and_candidate_isolation(db_session, tmp_path, m
     rm_resp = client.post(
         "/api/v1/roadmap/generate",
         headers=alice_headers,
-        json={"skill_gap_analysis_id": sg_id, "resume_analysis_id": analysis_id, "session_id": s1},
+        json={
+            "skill_gap_analysis_id": sg_id,
+            "resume_analysis_id": analysis_id,
+            "session_id": s1,
+            "confirmed_track_selection": True,
+        },
     )
     assert rm_resp.status_code == 201
     tasks = rm_resp.json()["tasks"]

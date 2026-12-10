@@ -22,6 +22,14 @@ Expected Answer Elements (Rubric):
 Specific Evaluation Criteria:
 {evaluation_criteria}
 
+Conversation & Follow-Up Context:
+{evaluation_context}
+
+Follow-Up & Cumulative Evaluation Rules:
+- If an Active Follow-Up Question is shown above, evaluate the candidate's latest answer specifically against that follow-up AND the overall main question rubric.
+- Do NOT penalize the candidate for omitting details they already correctly established in an earlier answer on this question.
+- Assess cumulative technical understanding across the original and follow-up answers without double-counting the same point.
+
 Scoring Rubric (0.0 to 10.0):
 - 0.0 - 2.0: Completely inaccurate, irrelevant, or shows major fundamental misconceptions.
 - 2.1 - 4.9: Very surface-level, misses critical concepts, or contains notable inaccuracies.
@@ -55,10 +63,16 @@ Candidate Profile:
 Question being answered:
 {question_text}
 
+Conversation & Follow-Up Context:
+{evaluation_context}
+
 Evaluation Dimensions:
-1. Clarity & Conciseness: Was the answer clear, articulate, and free of excessive rambling?
-2. Logical Organization: Did the candidate use a structured approach (e.g. STAR method for behavioral, top-down breakdown for technical, premise-tradeoff-conclusion)?
+1. Clarity & Conciseness: Was the latest response clear, articulate, and relevant to the specific prompt being answered (main question or focused follow-up)?
+2. Logical Organization: Did the candidate use a structured approach appropriate for the turn (e.g., STAR method for behavioral main questions, direct and well-framed reasoning for focused follow-ups)?
 3. Problem-Solving Approach: Did the candidate explain their thought process, rationale, and decision-making clearly?
+
+Follow-Up Communication Rule:
+- If the candidate is answering a focused follow-up question, do NOT require them to repeat their full original explanation or setup. Judge the clarity, coherence, and directness of their latest response in context.
 
 Scoring Rubric (0.0 to 10.0):
 - 0.0 - 3.0: Disorganized, incoherent, rambling, or failed to communicate ideas.

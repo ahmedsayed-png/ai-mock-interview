@@ -203,3 +203,51 @@ def track_agent_execution(
             session_id=session_id,
             status_str=ctx["status"],
         )
+
+
+def build_trace_event(
+    event_type: str,
+    node_or_agent: str,
+    status: str = "success",
+    duration_ms: float = 0.0,
+    attempts: int = 1,
+    prompt_tokens: Optional[int] = None,
+    completion_tokens: Optional[int] = None,
+    tokens_available: Optional[bool] = None,
+    error_category: Optional[str] = None,
+    summary: str = "",
+    error: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Create a sanitized, checkpoint-safe execution trace entry without secrets or prompt text."""
+    from datetime import datetime, timezone
+
+    has_tokens = (
+        tokens_available
+        if tokens_available is not None
+        else (prompt_tokens is not None or completion_tokens is not None)
+    )
+    event = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "event_type": event_type,
+        "component": node_or_agent,
+        "status": status,
+        "duration_ms": round(duration_ms, 2),
+        "attempts": attempts,
+        "prompt_tokens": prompt_tokens if has_tokens else None,
+        "completion_tokens": completion_tokens if has_tokens else None,
+        "tokens_available": bool(has_tokens),
+        "error_category": error_category,
+        "summary": summary[:240] if summary else "",
+        "error": error[:200] if error else None,
+    }
+    token_str = (
+        str((prompt_tokens or 0) + (completion_tokens or 0))
+        if has_tokens
+        else "unavailable"
+    )
+    logger.info(
+        f"AGENT_TRACE type={event_type} component={node_or_agent} status={status} "
+        f"duration_ms={event['duration_ms']} attempts={attempts} tokens={token_str}"
+        + (f" error_category={error_category}" if error_category else "")
+    )
+    return event

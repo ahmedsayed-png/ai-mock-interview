@@ -39,7 +39,7 @@ def test_planner_successful_generation(
 
 
 def test_planner_retries_and_raises_planner_error(sample_create_request: InterviewCreateRequest):
-    mock_llm = MockStructuredLLM(side_effect=RuntimeError("Google Gemini API quota exceeded"))
+    mock_llm = MockStructuredLLM(side_effect=RuntimeError("Temporary upstream error"))
     planner = InterviewPlanner(llm=mock_llm, max_retries=2)
 
     with pytest.raises(PlannerError) as exc_info:

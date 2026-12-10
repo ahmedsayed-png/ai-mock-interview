@@ -23,6 +23,8 @@ import { ActiveQuestionCard } from '../components/interview/ActiveQuestionCard';
 import { ChatTimeline } from '../components/interview/ChatTimeline';
 import { MessageInput } from '../components/interview/MessageInput';
 import { WorkspaceSidebar } from '../components/interview/WorkspaceSidebar';
+import { AgentActivityPanel } from '../components/interview/AgentActivityPanel';
+import { mapInterviewLanguageToBcp47 } from '../utils/formatters';
 
 export function InterviewWorkspacePage() {
   const { sessionId } = useParams<{ sessionId: string }>();
@@ -43,6 +45,7 @@ export function InterviewWorkspacePage() {
 
   // End Interview Confirmation Modal
   const [isEndModalOpen, setIsEndModalOpen] = useState<boolean>(false);
+  const hasHydratedHistoryRef = useRef<boolean>(false);
 
   // 1. Fetch interview configuration details
   const { data: interview, isLoading, isError, error } = useQuery({
@@ -50,6 +53,38 @@ export function InterviewWorkspacePage() {
     queryFn: () => interviewApi.getInterview(sessionId!),
     enabled: !!sessionId,
   });
+
+  const speechLang = mapInterviewLanguageToBcp47(interview?.language);
+  const shouldLoadHistory =
+    !!sessionId &&
+    !!interview &&
+    (interview.interview_status === 'in_progress' || interview.interview_status === 'completed');
+
+  const { data: historyData } = useQuery({
+    queryKey: ['interview-history', sessionId],
+    queryFn: () => interviewApi.getHistory(sessionId!),
+    enabled: shouldLoadHistory,
+    retry: 1,
+  });
+
+  useEffect(() => {
+    hasHydratedHistoryRef.current = false;
+  }, [sessionId]);
+
+  useEffect(() => {
+    if (!interview) return;
+    if (interview.interview_status === 'completed') {
+      setIsCompleted(true);
+    }
+    if (
+      !hasHydratedHistoryRef.current &&
+      historyData?.conversation_history &&
+      historyData.conversation_history.length > 0
+    ) {
+      hasHydratedHistoryRef.current = true;
+      setMessages(historyData.conversation_history);
+    }
+  }, [interview, historyData]);
 
   // Speech synthesis helper
   const speakText = useCallback(
@@ -61,7 +96,7 @@ export function InterviewWorkspacePage() {
       const utterance = new SpeechSynthesisUtterance(textToSpeak);
       utterance.rate = 1.0;
       utterance.pitch = 1.0;
-      utterance.lang = 'en-US';
+      utterance.lang = speechLang;
 
       utterance.onstart = () => setAiStatus('speaking');
       utterance.onend = () => setAiStatus('ready');
@@ -70,7 +105,7 @@ export function InterviewWorkspacePage() {
       lastSpokenTextRef.current = textToSpeak;
       window.speechSynthesis.speak(utterance);
     },
-    [isVoiceEnabled]
+    [isVoiceEnabled, speechLang]
   );
 
   const stopSpeech = () => {
@@ -112,12 +147,14 @@ export function InterviewWorkspacePage() {
     },
   });
 
+  const { mutate: startMutate, isPending: isStartPending, isSuccess: isStartSuccess, isError: isStartError } = startMutation;
+
   // Automatically start/resume when page loads
   useEffect(() => {
-    if (sessionId && !startMutation.isPending && !startMutation.isSuccess && !startMutation.isError) {
-      startMutation.mutate();
+    if (sessionId && !isStartPending && !isStartSuccess && !isStartError) {
+      startMutate();
     }
-  }, [sessionId]);
+  }, [sessionId, isStartPending, isStartSuccess, isStartError, startMutate]);
 
   // Clean up speech on unmount
   useEffect(() => {
@@ -188,13 +225,13 @@ export function InterviewWorkspacePage() {
         setIsCompleted(true);
       }
     },
-    onError: (err: any) => {
+    onError: (err: unknown) => {
       setAiStatus('ready');
       setMessages((prev) => [
         ...prev,
         {
           role: 'system',
-          content: `Error: ${err.message || 'Failed to process message. Please retry.'}`,
+          content: `Error: ${err instanceof Error ? err.message : 'Failed to process message. Please retry.'}`,
         },
       ]);
     },
@@ -362,6 +399,7 @@ export function InterviewWorkspacePage() {
                 onSkipQuestion={handleSkipQuestion}
                 onEndInterview={() => setIsEndModalOpen(true)}
                 disabled={aiStatus === 'thinking' || messageMutation.isPending}
+                speechLang={speechLang}
               />
             ) : (
               <div className="pt-4 border-t border-brand-border/60 text-center">
@@ -389,6 +427,9 @@ export function InterviewWorkspacePage() {
             latestEvaluation={latestEvaluation}
             isCompleted={isCompleted}
           />
+
+          {/* Unobtrusive Live Agent Activity Panel */}
+          {sessionId && <AgentActivityPanel sessionId={sessionId} />}
         </div>
       </div>
 

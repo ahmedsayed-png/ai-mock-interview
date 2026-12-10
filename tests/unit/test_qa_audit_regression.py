@@ -197,3 +197,19 @@ def test_openapi_schema_and_lightweight_load_latency(db_session):
         assert r.status_code == 200
     elapsed = time.perf_counter() - start
     assert elapsed < 10.0
+
+
+def test_production_requires_auth_and_dev_never_grants_hr_admin(db_session, monkeypatch):
+    # In dev/test with AUTH_REQUIRED=false, unauthenticated callers must NOT get HR_ADMIN
+    monkeypatch.setattr(settings, "AUTH_REQUIRED", False)
+    monkeypatch.setattr(settings, "APP_ENV", "development")
+    app = create_application()
+    app.dependency_overrides[get_db] = lambda: db_session
+    http_client = TestClient(app)
+
+    assert http_client.get("/api/v1/audit-logs").status_code == 403
+
+    # In production, authentication is ALWAYS required even if AUTH_REQUIRED=false
+    monkeypatch.setattr(settings, "APP_ENV", "production")
+    assert http_client.get("/api/v1/audit-logs").status_code == 401
+    assert "*" not in settings.cors_origins_list

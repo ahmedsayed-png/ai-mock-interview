@@ -35,6 +35,19 @@ class InterviewState(TypedDict, total=False):
     skipped_questions: List[int]
     completed_questions: List[int]
 
+    # Adaptive interview control
+    current_difficulty: Optional[str]
+    adaptive_decision: Optional[Dict[str, Any]]
+    asked_question_texts: List[str]
+    agent_iterations: int
+
+    # Priority 3: Tool calling, cognitive memory, and execution observability
+    pending_tool_call: Optional[Dict[str, Any]]
+    tool_results: List[Dict[str, Any]]
+    tool_calls_this_turn: int
+    candidate_memory: Optional[Dict[str, Any]]
+    execution_trace: List[Dict[str, Any]]
+
     # Current response message returned to candidate
     response_message: Optional[str]
     evaluation_summary: Optional[Dict[str, Any]]

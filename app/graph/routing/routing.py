@@ -27,13 +27,31 @@ def route_by_intent(state: InterviewState) -> str:
 
 
 def route_by_optimizer_decision(state: InterviewState) -> str:
-    """Route after ScoreOptimizer: follow-up or proceed to next question."""
+    """Route after ScoreOptimizer: follow-up or adaptive next-step decision."""
     decision_val = state.get("optimizer_decision")
     logger.debug(f"Routing by optimizer decision: {decision_val}")
 
     if decision_val == OptimizerDecision.ASK_TARGETED_FOLLOW_UP.value:
         return "generate_follow_up"
-    return "proceed_next_question"
+    return "decide_next_step"
+
+
+def route_by_adaptive_decision(state: InterviewState) -> str:
+    """Inspect pending tool call or validated adaptive_decision to classify the next transition."""
+    if state.get("pending_tool_call"):
+        return "execute_tool"
+    decision = state.get("adaptive_decision") or {}
+    action = str(decision.get("action") or "NEXT_EXISTING_QUESTION").upper()
+    if action == "COMPLETE_INTERVIEW":
+        return "complete_interview"
+    if action in (
+        "GENERATE_ADAPTIVE_QUESTION",
+        "REVISIT_WEAK_TOPIC",
+        "INCREASE_DIFFICULTY",
+        "DECREASE_DIFFICULTY",
+    ):
+        return "adaptive_question"
+    return "next_existing_question"
 
 
 def route_by_interview_completion(state: InterviewState) -> Literal["generate_final_report", "end"]:

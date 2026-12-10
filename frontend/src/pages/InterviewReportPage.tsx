@@ -272,7 +272,7 @@ export function InterviewReportPage() {
 
           <div className="space-y-4">
             {Array.isArray(report.learning_plan) ? (
-              report.learning_plan.map((item: any, idx: number) => (
+              report.learning_plan.map((item, idx: number) => (
                 <div
                   key={idx}
                   className="p-4 rounded-xl bg-brand-dark/50 border border-brand-border/60 space-y-1.5"

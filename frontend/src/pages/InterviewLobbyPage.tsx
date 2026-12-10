@@ -34,8 +34,8 @@ export function InterviewLobbyPage() {
     onSuccess: () => {
       navigate(`/interviews/${sessionId}/workspace`);
     },
-    onError: (err: any) => {
-      setErrorMsg(err.message || 'Failed to start interview session.');
+    onError: (err: unknown) => {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to start interview session.');
     },
   });
 

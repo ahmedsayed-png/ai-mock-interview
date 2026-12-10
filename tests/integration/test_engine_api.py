@@ -1,4 +1,4 @@
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -6,6 +6,7 @@ from app.agents.orchestrator import InterviewOrchestrator
 from app.agents.planner import InterviewPlanner
 from app.api.routes.interviews import get_interview_service, get_session_service
 from app.api.schemas.interview import InterviewPlan
+from app.core.config import settings
 from app.database.models.evaluation_report import EvaluationReport
 from app.database.models.interview_session import InterviewSession
 from app.database.repositories.interview_repository import InterviewRepository
@@ -26,12 +27,27 @@ def setup_test_interview(db_session: Session, sample_interview_plan: InterviewPl
     req = InterviewCreateRequest(
         candidate_name="Integration Tester",
         job_role="Fullstack Lead",
+        erpnext_job_opening="HR-OPN-FS-001",
         experience_level=ExperienceLevel.LEAD,
         interview_type=InterviewType.TECHNICAL,
         language="English",
         number_of_questions=3,
     )
-    session = service.create_and_plan_interview(req)
+    mock_erp = MagicMock()
+    mock_erp.is_configured = True
+    mock_erp.get_job_opening.return_value = {
+        "name": "HR-OPN-FS-001",
+        "job_title": "Fullstack Lead",
+        "designation": "Full Stack Developer",
+        "status": "Open",
+    }
+    mock_erp.get_designation.return_value = {"skills": []}
+    mock_erp.find_or_create_job_applicant.return_value = {"name": "APP-FS-001"}
+    with (
+        patch.object(settings, "ERPNEXT_ENABLED", True),
+        patch("app.services.interview_service.ERPNextClient", return_value=mock_erp),
+    ):
+        session = service.create_and_plan_interview(req)
     return session.id
 
 
@@ -109,6 +125,31 @@ def test_get_interview_history_endpoint(
     assert data["session_id"] == session_id
     assert "conversation_history" in data
     assert len(data["conversation_history"]) >= 1
+    # At question_index 0 while in_progress, future unasked questions (index > 0) must not leak
+    assert all(turn.get("question_index", 0) <= 0 for turn in data["conversation_history"])
+
+
+def test_resume_session_preserves_history_order(
+    client: TestClient,
+    db_session: Session,
+    sample_interview_plan: InterviewPlan,
+):
+    session_id = setup_test_interview(db_session, sample_interview_plan)
+    client.post(f"/api/v1/interviews/{session_id}/start")
+    client.post(f"/api/v1/interviews/{session_id}/messages", json={"message": "skip"})
+
+    # Resume by calling start again + fetching history
+    resume_res = client.post(f"/api/v1/interviews/{session_id}/start")
+    assert resume_res.status_code == 200
+    assert resume_res.json()["current_question_index"] == 1
+
+    hist_res = client.get(f"/api/v1/interviews/{session_id}/history")
+    assert hist_res.status_code == 200
+    hist = hist_res.json()
+    assert hist["skipped_questions_count"] == 1
+    indices = [t["question_index"] for t in hist["conversation_history"]]
+    assert indices == sorted(indices)
+    assert max(indices) == 1
 
 
 def test_end_interview_endpoint(

@@ -7,6 +7,7 @@ import {
   InterviewHistoryResponse,
   InterviewListResponse,
   InterviewSessionItem,
+  JobOpeningsListResponse,
   StartInterviewResponse,
 } from '../types/interview';
 
@@ -93,6 +94,28 @@ export const interviewApi = {
    */
   async getHistory(sessionId: string): Promise<InterviewHistoryResponse> {
     return apiRequest<InterviewHistoryResponse>(`/api/v1/interviews/${sessionId}/history`, {
+      method: 'GET',
+    });
+  },
+
+  /**
+   * List active ERPNext Job Openings with rich skill profiles
+   */
+  async getJobOpenings(params?: {
+    q?: string;
+    category?: string;
+    designation?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<JobOpeningsListResponse> {
+    const query = new URLSearchParams();
+    if (params?.q) query.set('q', params.q);
+    if (params?.category) query.set('category', params.category);
+    if (params?.designation) query.set('designation', params.designation);
+    if (params?.limit !== undefined) query.set('limit', params.limit.toString());
+    if (params?.offset !== undefined) query.set('offset', params.offset.toString());
+    const queryString = query.toString() ? `?${query.toString()}` : '';
+    return apiRequest<JobOpeningsListResponse>(`/api/v1/job-openings${queryString}`, {
       method: 'GET',
     });
   },

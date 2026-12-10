@@ -7,6 +7,9 @@ from fastapi.responses import JSONResponse
 from app.api.routes.erpnext import router as erpnext_router
 from app.api.routes.governance import router as governance_router
 from app.api.routes.interviews import router as interviews_router
+from app.api.routes.job_openings import router as job_openings_router
+from app.api.routes.agent_activity import router as agent_activity_router
+from app.api.routes.api_management import router as api_management_router
 from app.api.routes.performance import router as performance_router
 from app.api.routes.reports import router as reports_router
 from app.api.routes.resumes import router as resumes_router
@@ -57,10 +60,10 @@ def create_application() -> FastAPI:
         redoc_url="/redoc",
     )
 
-    # Allow CORS
+    # Restrict CORS to configured trusted origins (never combine wildcard '*' with credentials)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=settings.cors_origins_list,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -103,6 +106,9 @@ def create_application() -> FastAPI:
 
     # Include API routers
     app.include_router(interviews_router, prefix="/api/v1")
+    app.include_router(job_openings_router, prefix="/api/v1")
+    app.include_router(agent_activity_router, prefix="/api/v1")
+    app.include_router(api_management_router, prefix="/api/v1")
     app.include_router(reports_router, prefix="/api/v1")
     app.include_router(erpnext_router, prefix="/api/v1")
     app.include_router(governance_router, prefix="/api/v1")

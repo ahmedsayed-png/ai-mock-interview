@@ -14,11 +14,23 @@ from app.api.schemas.interview import (
     InterviewQuestionResponse,
     InterviewSessionResponse,
 )
+from app.api.routes.reports import to_evaluation_report_response
 from app.api.schemas.report import EvaluationReportResponse
 from app.core.logging import get_logger
+from app.core.security import (
+    ActorContext,
+    Role,
+    enforce_session_ownership,
+    get_current_actor,
+    require_permission,
+)
 from app.database.connection import get_db
 from app.database.repositories.interview_repository import InterviewRepository
-from app.services.interview_service import InterviewService
+from app.services.interview_service import (
+    ERPNextUnavailableError,
+    InterviewService,
+    InvalidJobOpeningError,
+)
 from app.services.session_service import SessionService
 
 logger = get_logger(__name__)
@@ -38,6 +50,22 @@ def get_session_service(db: Session = Depends(get_db)) -> SessionService:
     return SessionService(repository=repository)
 
 
+def _get_authorized_session(
+    session_id: str,
+    service: SessionService,
+    actor: ActorContext,
+):
+    """Fetch session and enforce server-side ownership."""
+    session = service.get_session(session_id)
+    if not session:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Interview session '{session_id}' not found.",
+        )
+    enforce_session_ownership(actor, session)
+    return session
+
+
 @router.post(
     "",
     response_model=InterviewSessionResponse,
@@ -48,9 +76,10 @@ def get_session_service(db: Session = Depends(get_db)) -> SessionService:
 def create_interview(
     request: InterviewCreateRequest,
     service: InterviewService = Depends(get_interview_service),
+    actor: ActorContext = Depends(require_permission("interview:create")),
 ) -> InterviewSessionResponse:
     try:
-        session = service.create_and_plan_interview(request)
+        session = service.create_and_plan_interview(request, actor=actor)
 
         plan_summary = None
         if session.interview_plan:
@@ -81,6 +110,18 @@ def create_interview(
             erpnext_sync_status=session.erpnext_sync_status,
             created_at=session.created_at,
         )
+    except InvalidJobOpeningError as err:
+        logger.warning(f"Invalid Job Opening rejected: {err}")
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(err),
+        )
+    except ERPNextUnavailableError as err:
+        logger.error(f"ERPNext unavailable during interview creation: {err}")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(err),
+        )
     except PlannerError as err:
         logger.error(f"Interview planning failed: {err}")
         raise HTTPException(
@@ -108,6 +149,7 @@ def list_interviews(
     status: Optional[str] = Query(default=None, description="Filter by status (planned, in_progress, completed)"),
     candidate_name: Optional[str] = Query(default=None, description="Search candidate name"),
     service: SessionService = Depends(get_session_service),
+    actor: ActorContext = Depends(get_current_actor),
 ) -> InterviewListResponse:
     sessions, total = service.list_sessions(
         limit=limit,
@@ -115,6 +157,27 @@ def list_interviews(
         status=status,
         candidate_name=candidate_name,
     )
+    if actor.role == Role.CANDIDATE:
+        if actor.authenticated:
+            actor_norm = actor.actor.strip().lower()
+            sessions = [
+                s for s in sessions
+                if isinstance(s.interview_plan, dict)
+                and isinstance(s.interview_plan.get("_identity"), dict)
+                and s.interview_plan["_identity"].get("authenticated") is True
+                and str(s.interview_plan["_identity"].get("actor_id", "")).strip().lower() == actor_norm
+            ]
+            total = len(sessions)
+        else:
+            sessions = [
+                s for s in sessions
+                if not (
+                    isinstance(s.interview_plan, dict)
+                    and isinstance(s.interview_plan.get("_identity"), dict)
+                    and s.interview_plan["_identity"].get("authenticated") is True
+                )
+            ]
+            total = len(sessions)
 
     items = [
         InterviewSessionResponse(
@@ -156,6 +219,7 @@ def list_interviews(
 def get_interview(
     session_id: str,
     service: InterviewService = Depends(get_interview_service),
+    actor: ActorContext = Depends(get_current_actor),
 ) -> InterviewDetailResponse:
     session = service.get_interview(session_id)
     if not session:
@@ -163,6 +227,7 @@ def get_interview(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Interview session '{session_id}' not found.",
         )
+    enforce_session_ownership(actor, session)
 
     questions_response = [
         InterviewQuestionResponse(
@@ -215,7 +280,9 @@ def get_interview(
 def start_interview(
     session_id: str,
     service: SessionService = Depends(get_session_service),
+    actor: ActorContext = Depends(require_permission("interview:message")),
 ) -> dict:
+    _get_authorized_session(session_id, service, actor)
     try:
         return service.start_session(session_id)
     except ValueError as err:
@@ -236,7 +303,9 @@ def send_candidate_message(
     session_id: str,
     payload: CandidateMessageRequest,
     service: SessionService = Depends(get_session_service),
+    actor: ActorContext = Depends(require_permission("interview:message")),
 ) -> CandidateMessageResponse:
+    _get_authorized_session(session_id, service, actor)
     try:
         return service.process_message(session_id, payload.message)
     except ValueError as err:
@@ -259,7 +328,9 @@ def send_candidate_message(
 def get_interview_history(
     session_id: str,
     service: SessionService = Depends(get_session_service),
+    actor: ActorContext = Depends(get_current_actor),
 ) -> InterviewHistoryResponse:
+    _get_authorized_session(session_id, service, actor)
     try:
         return service.get_history(session_id)
     except ValueError as err:
@@ -276,10 +347,9 @@ def get_interview_history(
 def get_interview_report(
     session_id: str,
     service: SessionService = Depends(get_session_service),
+    actor: ActorContext = Depends(get_current_actor),
 ) -> EvaluationReportResponse:
-    session = service.get_session(session_id)
-    if not session:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Session '{session_id}' not found.")
+    session = _get_authorized_session(session_id, service, actor)
 
     report = session.report
     if not report:
@@ -288,19 +358,7 @@ def get_interview_report(
             detail="Final report has not yet been generated for this session. Complete or end the interview first.",
         )
 
-    return EvaluationReportResponse(
-        id=report.id,
-        session_id=report.session_id,
-        overall_score=report.overall_score,
-        technical_score=report.technical_score,
-        communication_score=report.communication_score,
-        strengths=report.strengths or [],
-        weaknesses=report.weaknesses or [],
-        recommendations=report.recommendations or [],
-        learning_plan=report.learning_plan,
-        full_report=report.full_report,
-        created_at=report.created_at,
-    )
+    return to_evaluation_report_response(report)
 
 
 @router.post(
@@ -313,7 +371,9 @@ def get_interview_report(
 def end_interview(
     session_id: str,
     service: SessionService = Depends(get_session_service),
+    actor: ActorContext = Depends(require_permission("interview:message")),
 ) -> EvaluationReportResponse:
+    _get_authorized_session(session_id, service, actor)
     try:
         report = service.end_session(session_id)
         return EvaluationReportResponse(

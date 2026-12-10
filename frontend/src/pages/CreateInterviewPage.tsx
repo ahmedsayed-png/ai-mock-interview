@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   Sparkles,
   ArrowRight,
@@ -13,17 +13,31 @@ import {
   CheckCircle2,
   AlertCircle,
   BrainCircuit,
+  Search,
+  MapPin,
+  Wrench,
+  RefreshCw,
 } from 'lucide-react';
 import { interviewApi } from '../services/interviewApi';
 import {
+  ERPNextJobOpeningProfile,
   ExperienceLevel,
   InterviewCreateRequest,
   InterviewSessionItem,
   InterviewType,
 } from '../types/interview';
 import { Button } from '../components/ui/Button';
-import { Card, CardHeader, CardTitle } from '../components/ui/Card';
+import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
+
+const VALID_EXPERIENCE_LEVELS: ExperienceLevel[] = [
+  'entry',
+  'junior',
+  'mid',
+  'senior',
+  'lead',
+  'principal',
+];
 
 export function CreateInterviewPage() {
   const navigate = useNavigate();
@@ -31,6 +45,7 @@ export function CreateInterviewPage() {
   const [formData, setFormData] = useState<InterviewCreateRequest>({
     candidate_name: '',
     job_role: '',
+    erpnext_job_opening: '',
     experience_level: 'mid',
     interview_type: 'technical',
     language: 'English',
@@ -38,8 +53,70 @@ export function CreateInterviewPage() {
     interview_duration: 20,
   });
 
+  const [openingSearch, setOpeningSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
   const [createdSession, setCreatedSession] = useState<InterviewSessionItem | null>(null);
+
+  const openingsQuery = useQuery({
+    queryKey: ['erpnext-job-openings'],
+    queryFn: () => interviewApi.getJobOpenings({ limit: 200 }),
+    staleTime: 30_000,
+  });
+
+  const allOpenings = useMemo(
+    () => openingsQuery.data?.items ?? [],
+    [openingsQuery.data?.items],
+  );
+
+  const categories = useMemo(() => {
+    const set = new Set<string>();
+    for (const op of allOpenings) {
+      if (op.category) set.add(op.category);
+    }
+    return Array.from(set).sort();
+  }, [allOpenings]);
+
+  const filteredOpenings = useMemo(() => {
+    const q = openingSearch.trim().toLowerCase();
+    return allOpenings.filter((op) => {
+      if (categoryFilter && op.category !== categoryFilter) return false;
+      if (!q) return true;
+      return (
+        op.job_title.toLowerCase().includes(q) ||
+        op.job_opening_id.toLowerCase().includes(q) ||
+        op.designation.toLowerCase().includes(q) ||
+        op.category.toLowerCase().includes(q) ||
+        op.technical_skills.some((s) => s.toLowerCase().includes(q))
+      );
+    });
+  }, [allOpenings, openingSearch, categoryFilter]);
+
+  const selectedOpening: ERPNextJobOpeningProfile | undefined = useMemo(
+    () => allOpenings.find((op) => op.job_opening_id === formData.erpnext_job_opening),
+    [allOpenings, formData.erpnext_job_opening],
+  );
+
+  const handleSelectOpening = (openingId: string) => {
+    const match = allOpenings.find((op) => op.job_opening_id === openingId);
+    if (!match) {
+      setFormData((prev) => ({
+        ...prev,
+        erpnext_job_opening: '',
+        job_role: '',
+      }));
+      return;
+    }
+    const normalizedExp = match.experience_level.toLowerCase() as ExperienceLevel;
+    setFormData((prev) => ({
+      ...prev,
+      erpnext_job_opening: match.job_opening_id,
+      job_role: match.job_title,
+      experience_level: VALID_EXPERIENCE_LEVELS.includes(normalizedExp)
+        ? normalizedExp
+        : prev.experience_level,
+    }));
+  };
 
   const mutation = useMutation({
     mutationFn: (payload: InterviewCreateRequest) => interviewApi.createInterview(payload),
@@ -56,8 +133,8 @@ export function CreateInterviewPage() {
       setValidationError('Please enter candidate name.');
       return;
     }
-    if (!formData.job_role.trim()) {
-      setValidationError('Please enter target job role.');
+    if (!formData.erpnext_job_opening?.trim()) {
+      setValidationError('Please select an active ERPNext Job Opening.');
       return;
     }
     if (formData.number_of_questions < 1 || formData.number_of_questions > 20) {
@@ -207,20 +284,179 @@ export function CreateInterviewPage() {
                 />
               </div>
 
-              {/* Job Role */}
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5 flex items-center gap-1.5">
-                  <Briefcase className="w-3.5 h-3.5 text-brand-primary" />
-                  Job Role / Title *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Senior Python Backend Engineer"
-                  value={formData.job_role}
-                  onChange={(e) => setFormData({ ...formData, job_role: e.target.value })}
-                  className="w-full px-3.5 py-2.5 bg-brand-surface-light border border-brand-border rounded-lg text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-brand-primary focus:ring-1 focus:ring-brand-primary transition-all"
-                />
+              {/* ERPNext Job Opening Selector */}
+              <div className="md:col-span-2 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                    <Briefcase className="w-3.5 h-3.5 text-brand-primary" />
+                    ERPNext Job Opening *
+                  </label>
+                  <span className="text-[11px] text-slate-400">
+                    {openingsQuery.isLoading
+                      ? 'Loading active openings...'
+                      : `${filteredOpenings.length} of ${allOpenings.length} active openings`}
+                  </span>
+                </div>
+
+                {openingsQuery.isError ? (
+                  <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-300 flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      Failed to load active ERPNext Job Openings. Ensure ERPNext is reachable.
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => openingsQuery.refetch()}
+                    >
+                      <RefreshCw className="w-3.5 h-3.5 mr-1" />
+                      Retry
+                    </Button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div className="sm:col-span-2 relative">
+                        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          data-testid="job-opening-search"
+                          placeholder="Search by job title, ID, designation, or skill (e.g. Data Engineer, Python)..."
+                          value={openingSearch}
+                          onChange={(e) => setOpeningSearch(e.target.value)}
+                          className="w-full pl-9 pr-3.5 py-2 bg-brand-surface-light border border-brand-border rounded-lg text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-brand-primary focus:ring-1 focus:ring-brand-primary transition-all"
+                        />
+                      </div>
+                      <select
+                        aria-label="Filter by category"
+                        value={categoryFilter}
+                        onChange={(e) => setCategoryFilter(e.target.value)}
+                        className="w-full px-3 py-2 bg-brand-surface-light border border-brand-border rounded-lg text-sm text-slate-100 focus:outline-none focus:border-brand-primary"
+                      >
+                        <option value="">All Categories</option>
+                        {categories.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <select
+                      required
+                      data-testid="job-opening-select"
+                      aria-label="Select ERPNext Job Opening"
+                      value={formData.erpnext_job_opening || ''}
+                      onChange={(e) => handleSelectOpening(e.target.value)}
+                      disabled={openingsQuery.isLoading}
+                      className="w-full px-3.5 py-2.5 bg-brand-surface-light border border-brand-border rounded-lg text-sm text-slate-100 focus:outline-none focus:border-brand-primary focus:ring-1 focus:ring-brand-primary"
+                    >
+                      <option value="">
+                        {openingsQuery.isLoading
+                          ? 'Loading ERPNext Job Openings...'
+                          : filteredOpenings.length === 0
+                            ? 'No matching active Job Openings found'
+                            : 'Select an active ERPNext Job Opening...'}
+                      </option>
+                      {filteredOpenings.map((op) => (
+                        <option key={op.job_opening_id} value={op.job_opening_id}>
+                          {op.job_title} ({op.job_opening_id}) — {op.designation} · {op.experience_level} · {op.location}
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                )}
+
+                {selectedOpening && (
+                  <div
+                    data-testid="selected-opening-profile"
+                    className="p-4 rounded-xl bg-brand-surface-light/60 border border-brand-primary/30 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="text-sm font-bold text-white">{selectedOpening.job_title}</h3>
+                          <Badge variant="primary">{selectedOpening.job_opening_id}</Badge>
+                          <Badge variant="success">{selectedOpening.status}</Badge>
+                        </div>
+                        <p className="text-xs text-slate-400 mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                          <span>Designation: <strong className="text-slate-200">{selectedOpening.designation}</strong></span>
+                          <span>Category: <strong className="text-slate-200">{selectedOpening.category}</strong></span>
+                          <span>Level: <strong className="text-slate-200 capitalize">{selectedOpening.experience_level}</strong></span>
+                          <span className="inline-flex items-center gap-1">
+                            <MapPin className="w-3 h-3 text-brand-primary" />
+                            <strong className="text-slate-200">{selectedOpening.location}</strong>
+                          </span>
+                        </p>
+                      </div>
+                    </div>
+
+                    {selectedOpening.role_overview && (
+                      <p className="text-xs text-slate-300 leading-relaxed">
+                        {selectedOpening.role_overview}
+                      </p>
+                    )}
+
+                    {selectedOpening.technical_skills.length > 0 && (
+                      <div>
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                          Required Technical Skills (Read-only)
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {selectedOpening.technical_skills.map((skill) => (
+                            <span
+                              key={skill}
+                              className="px-2 py-0.5 rounded-md bg-brand-primary/15 border border-brand-primary/30 text-[11px] text-brand-primary font-medium"
+                            >
+                              {skill}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {(selectedOpening.soft_skills.length > 0 || selectedOpening.tools.length > 0) && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                        {selectedOpening.soft_skills.length > 0 && (
+                          <div>
+                            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                              Soft Skills
+                            </p>
+                            <div className="flex flex-wrap gap-1">
+                              {selectedOpening.soft_skills.map((s) => (
+                                <span
+                                  key={s}
+                                  className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[11px] text-slate-300"
+                                >
+                                  {s}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {selectedOpening.tools.length > 0 && (
+                          <div>
+                            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1 flex items-center gap-1">
+                              <Wrench className="w-3 h-3 text-slate-400" />
+                              Tools
+                            </p>
+                            <div className="flex flex-wrap gap-1">
+                              {selectedOpening.tools.map((t) => (
+                                <span
+                                  key={t}
+                                  className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[11px] text-slate-300"
+                                >
+                                  {t}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Experience Level */}
@@ -317,7 +553,12 @@ export function CreateInterviewPage() {
                 Cancel
               </Button>
 
-              <Button type="submit" size="lg" isLoading={mutation.isPending}>
+              <Button
+                type="submit"
+                size="lg"
+                isLoading={mutation.isPending}
+                disabled={openingsQuery.isLoading || !formData.erpnext_job_opening}
+              >
                 <Sparkles className="w-4 h-4 mr-2" />
                 Generate Interview Plan
               </Button>

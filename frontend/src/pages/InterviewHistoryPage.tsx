@@ -4,11 +4,8 @@ import {
   ArrowLeft,
   Bot,
   User,
-  CheckCircle2,
   FileText,
   AlertTriangle,
-  HelpCircle,
-  FastForward,
 } from 'lucide-react';
 import { interviewApi } from '../services/interviewApi';
 import { Button } from '../components/ui/Button';
@@ -125,7 +122,6 @@ export function InterviewHistoryPage() {
         ) : (
           <div className="space-y-4">
             {turns.map((turn, idx) => {
-              const isInterviewer = turn.role === 'interviewer';
               const isCandidate = turn.role === 'candidate';
 
               return (

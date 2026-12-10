@@ -15,6 +15,7 @@ from app.api.schemas.resume import (
 from app.core.logging import get_logger
 from app.core.security import ActorContext, require_permission
 from app.database.connection import get_db
+from app.services.interview_service import ERPNextUnavailableError, InvalidJobOpeningError
 from app.services.resume_parser import ResumeValidationError, ScannedPDFUnsupportedError
 from app.services.resume_service import ResumeService
 
@@ -205,6 +206,10 @@ def analyze_resume(
     try:
         analysis = service.analyze_resume(resume_id=resume_id, req=body, actor=actor)
         return ResumeJobAnalysisResponse.model_validate(analysis)
+    except InvalidJobOpeningError as err:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(err))
+    except ERPNextUnavailableError as err:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(err))
     except PromptInjectionError as err:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(err))
     except ValueError as err:

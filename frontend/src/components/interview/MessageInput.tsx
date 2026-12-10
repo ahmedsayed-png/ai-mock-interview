@@ -2,12 +2,45 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Send, Mic, MicOff, HelpCircle, FastForward, StopCircle } from 'lucide-react';
 import { Button } from '../ui/Button';
 
+interface SpeechRecognitionResultLike {
+  0: { transcript: string };
+}
+
+interface SpeechRecognitionEventLike {
+  resultIndex: number;
+  results: ArrayLike<SpeechRecognitionResultLike>;
+}
+
+interface SpeechRecognitionErrorEventLike {
+  error: string;
+}
+
+interface SpeechRecognitionInstance {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+type SpeechRecognitionConstructor = new () => SpeechRecognitionInstance;
+
+interface WindowWithSpeechRecognition extends Window {
+  SpeechRecognition?: SpeechRecognitionConstructor;
+  webkitSpeechRecognition?: SpeechRecognitionConstructor;
+}
+
 interface MessageInputProps {
   onSendMessage: (message: string) => void;
   onRequestHint: () => void;
   onSkipQuestion: () => void;
   onEndInterview: () => void;
   disabled?: boolean;
+  speechLang?: string;
 }
 
 export function MessageInput({
@@ -16,25 +49,27 @@ export function MessageInput({
   onSkipQuestion,
   onEndInterview,
   disabled = false,
+  speechLang = 'en-US',
 }: MessageInputProps) {
   const [text, setText] = useState('');
   const [isListening, setIsListening] = useState(false);
   const [speechSupported, setSpeechSupported] = useState(true);
-  const recognitionRef = useRef<any>(null);
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // Initialize Web Speech API for voice dictation
   useEffect(() => {
+    const speechWindow = window as unknown as WindowWithSpeechRecognition;
     const SpeechRecognition =
-      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+      speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
 
     if (SpeechRecognition) {
       const recognition = new SpeechRecognition();
       recognition.continuous = true;
       recognition.interimResults = true;
-      recognition.lang = 'en-US';
+      recognition.lang = speechLang;
 
-      recognition.onresult = (event: any) => {
+      recognition.onresult = (event: SpeechRecognitionEventLike) => {
         let transcript = '';
         for (let i = event.resultIndex; i < event.results.length; i++) {
           transcript += event.results[i][0].transcript;
@@ -44,7 +79,7 @@ export function MessageInput({
         }
       };
 
-      recognition.onerror = (event: any) => {
+      recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
         console.warn('Speech recognition error:', event.error);
         setIsListening(false);
       };
@@ -63,7 +98,7 @@ export function MessageInput({
         recognitionRef.current.abort();
       }
     };
-  }, []);
+  }, [speechLang]);
 
   const toggleListening = () => {
     if (!speechSupported) {

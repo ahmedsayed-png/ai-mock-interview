@@ -3,6 +3,7 @@ import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
+import httpx
 from sqlalchemy.orm import Session
 
 from app.agents.resume_analyzer import PromptInjectionError, ResumeAnalyzer
@@ -15,6 +16,8 @@ from app.core.logging import get_logger
 from app.core.security import ActorContext, enforce_candidate_ownership, record_audit_event, resolve_candidate_id
 from app.database.models.resume import Resume, ResumeJobAnalysis
 from app.integrations.erpnext.client import ERPNextClient, ERPNextError
+from app.services.interview_service import ERPNextUnavailableError, InvalidJobOpeningError
+from app.services.job_profile_service import build_rich_job_profile
 from app.services.resume_parser import (
     delete_stored_resume_file,
     parse_and_store_resume,
@@ -110,9 +113,10 @@ class ResumeService:
         limit: int = 20,
         offset: int = 0,
     ) -> Tuple[List[Resume], int]:
+        from app.core.security import Role
         resolved_cand = resolve_candidate_id(actor, candidate_id)
         q = self.db.query(Resume)
-        if candidate_id or actor.authenticated:
+        if candidate_id or actor.authenticated or actor.role == Role.CANDIDATE:
             q = q.filter(Resume.candidate_id == resolved_cand)
         total = q.count()
         items = q.order_by(Resume.created_at.desc()).offset(offset).limit(limit).all()
@@ -124,9 +128,12 @@ class ResumeService:
         actor: ActorContext,
         candidate_id: Optional[str] = None,
     ) -> Resume:
-        resume = self.db.query(Resume).filter(Resume.id == resume_id).first()
+        clean_id = (resume_id or "").strip()
+        if not clean_id:
+            raise ValueError("Resume not found.")
+        resume = self.db.query(Resume).filter(Resume.id == clean_id).first()
         if not resume:
-            raise ValueError(f"Resume '{resume_id}' not found.")
+            raise ValueError(f"Resume '{clean_id}' not found.")
         enforce_candidate_ownership(
             actor=actor,
             owner_actor=resume.owner_actor,
@@ -158,26 +165,61 @@ class ResumeService:
     def _resolve_job_description(self, req: ResumeAnalyzeRequest) -> Tuple[str, str, str, Optional[List[str]]]:
         """Return (job_source, job_title, job_description_text, designation_skills)."""
         if req.erpnext_job_opening:
+            opening_id = req.erpnext_job_opening.strip()
             client = self.erpnext_client or ERPNextClient()
             if not client.is_configured:
-                raise ValueError("ERPNext is not configured; provide a manual job_description instead.")
+                raise ERPNextUnavailableError(
+                    "ERPNext is not configured; provide a manual job_description instead."
+                )
             try:
-                opening = client.get_job_opening(req.erpnext_job_opening)
-                title = opening.get("job_title") or opening.get("designation") or req.erpnext_job_opening
-                desc = _strip_html(opening.get("description") or "")
-                skills: List[str] = []
-                if opening.get("designation"):
-                    try:
-                        skills = client.get_designation_skills(opening["designation"])
-                    except Exception:
-                        skills = []
-                if skills:
-                    desc = f"{desc}\nRequired/Designation Skills: {', '.join(skills)}".strip()
-                if not desc:
-                    desc = f"Job Title: {title}"
-                return "erpnext", title, desc, skills
+                opening = client.get_job_opening(opening_id)
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code == 404:
+                    raise ValueError(f"ERPNext Job Opening '{opening_id}' not found.") from exc
+                raise ERPNextUnavailableError(
+                    f"ERPNext returned HTTP {exc.response.status_code} while loading Job Opening '{opening_id}'."
+                ) from exc
             except ERPNextError as exc:
-                raise ValueError(f"Failed to fetch ERPNext Job Opening '{req.erpnext_job_opening}': {exc}") from exc
+                raise ERPNextUnavailableError(
+                    f"Failed to fetch ERPNext Job Opening '{opening_id}': {exc}"
+                ) from exc
+            except Exception as exc:
+                raise ERPNextUnavailableError(
+                    f"ERPNext is currently unavailable while loading Job Opening '{opening_id}'."
+                ) from exc
+
+            if not opening or str(opening.get("status") or "").strip().lower() != "open":
+                raise InvalidJobOpeningError(
+                    f"ERPNext Job Opening '{opening_id}' is not active/open."
+                )
+
+            skills: List[str] = []
+            if opening.get("designation"):
+                try:
+                    skills = client.get_designation_skills(opening["designation"])
+                except Exception:
+                    skills = []
+
+            profile = build_rich_job_profile(opening, designation_skills=skills)
+            title = profile.job_title or profile.designation or opening_id
+            parts = [f"Job Title: {title}"]
+            if profile.role_overview:
+                parts.append(f"Overview: {profile.role_overview}")
+            if profile.experience_requirements:
+                parts.append(f"Experience Requirements: {profile.experience_requirements}")
+            if profile.qualifications:
+                parts.append(f"Qualifications: {profile.qualifications}")
+            if profile.technical_skills:
+                parts.append(f"Required Technical Skills: {', '.join(profile.technical_skills)}")
+            if profile.soft_skills:
+                parts.append(f"Soft Skills: {', '.join(profile.soft_skills)}")
+            if profile.tools:
+                parts.append(f"Tools & Frameworks: {', '.join(profile.tools)}")
+            if profile.responsibilities:
+                parts.append("Responsibilities: " + "; ".join(profile.responsibilities))
+            desc = "\n".join(parts).strip()
+            combined_skills = list(dict.fromkeys(profile.technical_skills + (skills or [])))
+            return "erpnext", title, desc, combined_skills
 
         if not req.job_description or not req.job_description.strip():
             raise ValueError("Either 'erpnext_job_opening' or 'job_description' must be provided.")

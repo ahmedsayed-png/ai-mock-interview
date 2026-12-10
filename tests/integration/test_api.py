@@ -1,10 +1,11 @@
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.agents.planner import InterviewPlanner
 from app.api.routes.interviews import get_interview_service
 from app.api.schemas.interview import InterviewPlan
+from app.core.config import settings
 from app.database.repositories.interview_repository import InterviewRepository
 from app.services.interview_service import InterviewService
 
@@ -26,6 +27,7 @@ def test_create_interview_endpoint(
     payload = {
         "candidate_name": "Sarah Connor",
         "job_role": "Cybersecurity Specialist",
+        "erpnext_job_opening": "HR-OPN-CYBER-001",
         "experience_level": "senior",
         "interview_type": "technical",
         "language": "English",
@@ -33,7 +35,22 @@ def test_create_interview_endpoint(
         "interview_duration": 45,
     }
 
-    response = client.post("/api/v1/interviews", json=payload)
+    mock_erp = MagicMock()
+    mock_erp.is_configured = True
+    mock_erp.get_job_opening.return_value = {
+        "name": "HR-OPN-CYBER-001",
+        "job_title": "Cybersecurity Specialist",
+        "designation": "Security Engineer",
+        "status": "Open",
+    }
+    mock_erp.get_designation.return_value = {"skills": []}
+    mock_erp.find_or_create_job_applicant.return_value = {"name": "APP-001"}
+
+    with (
+        patch.object(settings, "ERPNEXT_ENABLED", True),
+        patch("app.services.interview_service.ERPNextClient", return_value=mock_erp),
+    ):
+        response = client.post("/api/v1/interviews", json=payload)
     assert response.status_code == 201
 
     data = response.json()
@@ -81,13 +98,29 @@ def test_get_interview_success(
     payload = {
         "candidate_name": "Neo",
         "job_role": "Matrix Architect",
+        "erpnext_job_opening": "HR-OPN-MATRIX-001",
         "experience_level": "lead",
         "interview_type": "mixed",
         "language": "English",
         "number_of_questions": 3,
     }
 
-    create_res = client.post("/api/v1/interviews", json=payload)
+    mock_erp = MagicMock()
+    mock_erp.is_configured = True
+    mock_erp.get_job_opening.return_value = {
+        "name": "HR-OPN-MATRIX-001",
+        "job_title": "Matrix Architect",
+        "designation": "Software Architect",
+        "status": "Open",
+    }
+    mock_erp.get_designation.return_value = {"skills": []}
+    mock_erp.find_or_create_job_applicant.return_value = {"name": "APP-002"}
+
+    with (
+        patch.object(settings, "ERPNEXT_ENABLED", True),
+        patch("app.services.interview_service.ERPNextClient", return_value=mock_erp),
+    ):
+        create_res = client.post("/api/v1/interviews", json=payload)
     assert create_res.status_code == 201
     session_id = create_res.json()["session_id"]
 

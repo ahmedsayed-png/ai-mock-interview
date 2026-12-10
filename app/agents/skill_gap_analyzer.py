@@ -3,13 +3,13 @@ from collections import defaultdict
 from typing import Any, Dict, List, Optional
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_google_genai import ChatGoogleGenerativeAI
 from sqlalchemy.orm import Session
 
 from app.api.schemas.skill_gap import SkillCategory, SkillGapItem, SkillGapLLMSynthesis
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.core.observability import track_agent_execution
+from app.core.resilience import get_routed_chat_model
 from app.database.models.evaluation_report import EvaluationReport
 from app.database.models.interview_answer import InterviewAnswer
 from app.database.models.interview_question import InterviewQuestion
@@ -56,11 +56,14 @@ class SkillGapAnalyzer:
             "mock-api-key-for-testing",
         ):
             return None
-        return ChatGoogleGenerativeAI(
-            model=settings.GEMINI_MODEL,
-            google_api_key=settings.GEMINI_API_KEY,
-            temperature=0.15,
-        )
+        try:
+            return get_routed_chat_model(
+                agent_name="SkillGapAnalyzer",
+                temperature=0.15,
+                requires_structured_output=True,
+            )
+        except Exception:
+            return None
 
     def analyze(
         self,

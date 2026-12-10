@@ -142,6 +142,15 @@ export interface CandidateMessageResponse {
   evaluation_summary?: EvaluationSummary | null;
 }
 
+export interface LearningPlanItem {
+  module?: string;
+  topic?: string;
+  duration?: string;
+  description?: string;
+  focus?: string;
+  [key: string]: unknown;
+}
+
 export interface EvaluationReport {
   id: string;
   session_id: string;
@@ -151,7 +160,7 @@ export interface EvaluationReport {
   strengths: string[];
   weaknesses: string[];
   recommendations: string[];
-  learning_plan?: any;
+  learning_plan?: LearningPlanItem[] | Record<string, unknown> | string | null;
   full_report?: string | null;
   created_at: string;
 }
@@ -175,4 +184,34 @@ export interface InterviewHistoryResponse {
   conversation_history: ConversationTurn[];
   completed_questions_count: number;
   skipped_questions_count: number;
+}
+
+export interface ERPNextJobOpeningProfile {
+  job_opening_id: string;
+  job_title: string;
+  designation: string;
+  category: string;
+  company?: string;
+  department?: string;
+  employment_type?: string;
+  experience_level: string;
+  location: string;
+  status: string;
+  role_overview: string;
+  technical_skills: string[];
+  soft_skills: string[];
+  tools: string[];
+  responsibilities: string[];
+  competencies: string[];
+  preferred_skills: string[];
+  qualifications: string[];
+  experience_requirements: string;
+  description?: string;
+}
+
+export interface JobOpeningsListResponse {
+  items: ERPNextJobOpeningProfile[];
+  total: number;
+  limit: number;
+  offset: number;
 }

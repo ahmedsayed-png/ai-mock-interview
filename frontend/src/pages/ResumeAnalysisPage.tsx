@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -12,13 +12,44 @@ import {
   ArrowRight,
   BarChart3,
   Lightbulb,
+  Search,
+  RefreshCw,
+  MapPin,
 } from 'lucide-react';
+import { ApiError } from '../services/api';
 import { featuresApi } from '../services/featuresApi';
-import { ResumeJobAnalysis } from '../types/features';
+import { ResumeItem, ResumeJobAnalysis } from '../types/features';
+import { ERPNextJobOpeningProfile } from '../types/interview';
 import { Card, CardHeader, CardTitle } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { formatDate } from '../utils/formatters';
+
+function formatUserFriendlyError(err: unknown, context: 'upload' | 'analyze' | 'openings'): string {
+  if (err instanceof ApiError) {
+    if (err.status === 401 || err.status === 403) {
+      return context === 'openings'
+        ? 'Permission required (HTTP 403): You do not have access to view job openings. You can still use Manual Job Description.'
+        : 'Permission denied: You do not have permission to access or analyze this resume.';
+    }
+    if (err.status === 404) {
+      return context === 'analyze'
+        ? 'The selected resume could not be found. It may have been deleted—please upload or select another resume.'
+        : 'The requested resource could not be found.';
+    }
+    if (err.status === 422) {
+      return err.message || 'The selected job opening is closed or invalid.';
+    }
+    if (err.status === 503) {
+      return 'The ERPNext job catalog is temporarily unavailable. Please retry or use Manual Job Description.';
+    }
+  }
+  const msg = err instanceof Error ? err.message : 'An unexpected error occurred.';
+  if (/not found/i.test(msg)) {
+    return 'The selected resume could not be found. It may have been deleted—please upload or select another resume.';
+  }
+  return msg;
+}
 
 export function ResumeAnalysisPage() {
   const navigate = useNavigate();
@@ -27,41 +58,117 @@ export function ResumeAnalysisPage() {
   const [selectedResumeId, setSelectedResumeId] = useState<string>('');
   const [jdMode, setJdMode] = useState<'manual' | 'erpnext'>('manual');
   const [erpnextOpening, setErpnextOpening] = useState('');
+  const [openingSearch, setOpeningSearch] = useState('');
   const [jobTitle, setJobTitle] = useState('');
   const [jobDescription, setJobDescription] = useState('');
   const [activeAnalysis, setActiveAnalysis] = useState<ResumeJobAnalysis | null>(null);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadSuccess, setUploadSuccess] = useState<string | null>(null);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
 
-  const { data: resumesData, isLoading: loadingResumes } = useQuery({
+  const {
+    data: resumesData,
+    isLoading: loadingResumes,
+    isFetching: fetchingResumes,
+    isError: resumesError,
+    refetch: refetchResumes,
+  } = useQuery({
     queryKey: ['resumes'],
     queryFn: () => featuresApi.listResumes(),
   });
 
-  const { data: erpnextData } = useQuery({
-    queryKey: ['erpnext-job-openings'],
-    queryFn: () => featuresApi.listErpnextJobOpenings(),
+  const {
+    data: erpnextData,
+    isLoading: loadingErpnext,
+    isError: erpnextIsError,
+    error: erpnextError,
+    refetch: refetchErpnext,
+  } = useQuery({
+    queryKey: ['resume-job-openings-catalog'],
+    queryFn: () => featuresApi.listJobOpeningsCatalog({ limit: 200 }),
+    staleTime: 30_000,
+    retry: (failureCount, err) =>
+      !(err instanceof ApiError && (err.status === 401 || err.status === 403)) && failureCount < 1,
   });
+
+  const erpnextAuthDenied =
+    erpnextIsError && erpnextError instanceof ApiError && (erpnextError.status === 401 || erpnextError.status === 403);
 
   const { data: analysesData } = useQuery({
     queryKey: ['resume-analyses', selectedResumeId],
     queryFn: () => featuresApi.listResumeAnalyses(selectedResumeId || undefined),
   });
 
+  const resumes = useMemo(() => resumesData?.items || [], [resumesData?.items]);
+  const analyses = analysesData?.items || [];
+  const erpOpenings: ERPNextJobOpeningProfile[] = useMemo(
+    () => erpnextData?.items || [],
+    [erpnextData?.items],
+  );
+
+  const filteredOpenings = useMemo(() => {
+    const q = openingSearch.trim().toLowerCase();
+    if (!q) return erpOpenings;
+    return erpOpenings.filter(
+      (o) =>
+        o.job_title.toLowerCase().includes(q) ||
+        o.job_opening_id.toLowerCase().includes(q) ||
+        o.designation.toLowerCase().includes(q) ||
+        o.category.toLowerCase().includes(q) ||
+        o.technical_skills.some((s) => s.toLowerCase().includes(q)),
+    );
+  }, [erpOpenings, openingSearch]);
+
+  const selectedOpeningProfile = useMemo(
+    () => erpOpenings.find((o) => o.job_opening_id === erpnextOpening),
+    [erpOpenings, erpnextOpening],
+  );
+
   const uploadMutation = useMutation({
     mutationFn: (file: File) => featuresApi.uploadResume(file),
     onSuccess: (res) => {
       setUploadError(null);
+      setAnalyzeError(null);
+      setUploadSuccess(`Uploaded "${res.original_filename}" and selected it for analysis.`);
+      queryClient.setQueryData<{ items: ResumeItem[]; total: number } | undefined>(
+        ['resumes'],
+        (old) => {
+          const prevItems = old?.items || [];
+          const filtered = prevItems.filter((item) => item.id !== res.id);
+          return {
+            items: [res, ...filtered],
+            total: (old?.total ?? prevItems.length) + (prevItems.some((item) => item.id === res.id) ? 0 : 1),
+          };
+        },
+      );
       setSelectedResumeId(res.id);
       queryClient.invalidateQueries({ queryKey: ['resumes'] });
     },
-    onError: (err: Error) => setUploadError(err.message),
+    onError: (err: unknown) => {
+      setUploadSuccess(null);
+      setUploadError(formatUserFriendlyError(err, 'upload'));
+    },
   });
+
+  // Synchronize selectedResumeId with persisted resumes list (prevents stale/deleted IDs)
+  useEffect(() => {
+    if (loadingResumes || fetchingResumes || !resumesData || uploadMutation.isPending) return;
+    if (resumes.length === 0) {
+      if (selectedResumeId) setSelectedResumeId('');
+      return;
+    }
+    const exists = resumes.some((r) => r.id === selectedResumeId);
+    if (!selectedResumeId || !exists) {
+      setSelectedResumeId(resumes[0].id);
+    }
+  }, [loadingResumes, fetchingResumes, resumesData, resumes, selectedResumeId, uploadMutation.isPending]);
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => featuresApi.deleteResume(id),
     onSuccess: (_, deletedId) => {
+      setUploadSuccess(null);
+      setAnalyzeError(null);
       if (selectedResumeId === deletedId) setSelectedResumeId('');
       if (activeAnalysis?.resume_id === deletedId) setActiveAnalysis(null);
       queryClient.invalidateQueries({ queryKey: ['resumes'] });
@@ -81,16 +188,15 @@ export function ResumeAnalysisPage() {
       setActiveAnalysis(res);
       queryClient.invalidateQueries({ queryKey: ['resume-analyses'] });
     },
-    onError: (err: Error) => setAnalyzeError(err.message),
+    onError: (err: unknown) => {
+      setAnalyzeError(formatUserFriendlyError(err, 'analyze'));
+      queryClient.invalidateQueries({ queryKey: ['resumes'] });
+    },
   });
 
   const compareMutation = useMutation({
     mutationFn: (ids: string[]) => featuresApi.compareResumeAnalyses(ids),
   });
-
-  const resumes = resumesData?.items || [];
-  const analyses = analysesData?.items || [];
-  const erpOpenings = erpnextData?.items || [];
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -153,6 +259,16 @@ export function ResumeAnalysisPage() {
             <p className="text-xs text-slate-400 mt-1">Max 5 MB • Text-based PDF, DOCX, or TXT</p>
           </label>
 
+          {uploadSuccess && (
+            <div
+              data-testid="resume-upload-success"
+              className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300 flex items-start gap-2"
+            >
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{uploadSuccess}</span>
+            </div>
+          )}
+
           {uploadError && (
             <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-300 flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -164,6 +280,14 @@ export function ResumeAnalysisPage() {
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Your Uploaded Resumes</p>
             {loadingResumes ? (
               <p className="text-xs text-slate-500">Loading resumes...</p>
+            ) : resumesError ? (
+              <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-300 flex items-center justify-between gap-2">
+                <span>Failed to load uploaded resumes.</span>
+                <Button type="button" size="sm" variant="ghost" onClick={() => refetchResumes()}>
+                  <RefreshCw className="w-3.5 h-3.5 mr-1" />
+                  Retry
+                </Button>
+              </div>
             ) : resumes.length === 0 ? (
               <p className="text-xs text-slate-500">No resumes uploaded yet.</p>
             ) : (
@@ -171,7 +295,11 @@ export function ResumeAnalysisPage() {
                 {resumes.map((r) => (
                   <div
                     key={r.id}
-                    onClick={() => setSelectedResumeId(r.id)}
+                    data-testid={`resume-item-${r.id}`}
+                    onClick={() => {
+                      setSelectedResumeId(r.id);
+                      setAnalyzeError(null);
+                    }}
                     className={`p-3 rounded-lg border cursor-pointer flex items-center justify-between transition-colors ${
                       selectedResumeId === r.id
                         ? 'bg-brand-primary/15 border-brand-primary text-white'
@@ -182,15 +310,17 @@ export function ResumeAnalysisPage() {
                       <p className="text-sm font-medium truncate">{r.original_filename}</p>
                       <p className="text-xs text-slate-400">
                         {(r.file_size_bytes / 1024).toFixed(1)} KB • {formatDate(r.created_at)}
+                        {selectedResumeId === r.id ? ' • Selected' : ''}
                       </p>
                     </div>
                     <button
                       type="button"
+                      disabled={deleteMutation.isPending}
                       onClick={(e) => {
                         e.stopPropagation();
                         deleteMutation.mutate(r.id);
                       }}
-                      className="p-1.5 text-slate-400 hover:text-red-400 rounded"
+                      className="p-1.5 text-slate-400 hover:text-red-400 disabled:opacity-40 rounded"
                       aria-label="Delete resume"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -216,7 +346,10 @@ export function ResumeAnalysisPage() {
               type="button"
               size="sm"
               variant={jdMode === 'manual' ? 'primary' : 'outline'}
-              onClick={() => setJdMode('manual')}
+              onClick={() => {
+                setJdMode('manual');
+                setAnalyzeError(null);
+              }}
             >
               Manual Job Description
             </Button>
@@ -224,31 +357,117 @@ export function ResumeAnalysisPage() {
               type="button"
               size="sm"
               variant={jdMode === 'erpnext' ? 'primary' : 'outline'}
-              onClick={() => setJdMode('erpnext')}
+              onClick={() => {
+                setJdMode('erpnext');
+                setAnalyzeError(null);
+              }}
             >
-              ERPNext Job Opening {erpnextData?.configured ? `(${erpOpenings.length})` : '(Not Configured)'}
+              ERPNext Job Opening{' '}
+              {erpnextAuthDenied
+                ? '(Restricted)'
+                : loadingErpnext
+                ? '(Loading...)'
+                : erpnextIsError
+                ? '(Unavailable)'
+                : `(${erpOpenings.length})`}
             </Button>
           </div>
 
           {jdMode === 'erpnext' ? (
             <div className="space-y-3">
-              {!erpnextData?.configured ? (
-                <div className="p-4 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-300">
-                  ERPNext is not configured in this environment. Switch to Manual Job Description to paste any role requirements.
+              {erpnextAuthDenied ? (
+                <div
+                  role="alert"
+                  className="p-4 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200"
+                >
+                  {formatUserFriendlyError(erpnextError, 'openings')}
+                </div>
+              ) : loadingErpnext ? (
+                <div className="p-4 rounded-lg bg-brand-dark/50 border border-brand-border text-xs text-slate-400">
+                  Loading approved open ERPNext job openings...
+                </div>
+              ) : erpnextIsError ? (
+                <div className="p-4 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-300 flex items-center justify-between gap-2">
+                  <span>{formatUserFriendlyError(erpnextError, 'openings')}</span>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => refetchErpnext()}>
+                    <RefreshCw className="w-3.5 h-3.5 mr-1" />
+                    Retry
+                  </Button>
+                </div>
+              ) : erpOpenings.length === 0 ? (
+                <div className="p-4 rounded-lg bg-brand-dark/50 border border-brand-border text-xs text-slate-400">
+                  No open ERPNext job openings found.
                 </div>
               ) : (
-                <select
-                  value={erpnextOpening}
-                  onChange={(e) => setErpnextOpening(e.target.value)}
-                  className="w-full rounded-lg bg-brand-dark border border-brand-border px-3 py-2 text-sm text-white"
-                >
-                  <option value="">-- Select ERPNext Job Opening --</option>
-                  {erpOpenings.map((o) => (
-                    <option key={o.name} value={o.name}>
-                      {o.job_title || o.name} ({o.designation || o.department || 'Open'})
-                    </option>
-                  ))}
-                </select>
+                <>
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      data-testid="resume-job-opening-search"
+                      placeholder="Search open job openings by title, ID, or skill..."
+                      value={openingSearch}
+                      onChange={(e) => setOpeningSearch(e.target.value)}
+                      className="w-full pl-9 pr-3 py-2 rounded-lg bg-brand-dark border border-brand-border text-sm text-white placeholder-slate-500"
+                    />
+                  </div>
+                  <select
+                    data-testid="resume-job-opening-select"
+                    value={erpnextOpening}
+                    onChange={(e) => {
+                      setErpnextOpening(e.target.value);
+                      setAnalyzeError(null);
+                    }}
+                    className="w-full rounded-lg bg-brand-dark border border-brand-border px-3 py-2 text-sm text-white"
+                  >
+                    <option value="">-- Select ERPNext Job Opening --</option>
+                    {filteredOpenings.map((o) => (
+                      <option key={o.job_opening_id} value={o.job_opening_id}>
+                        {o.job_title} ({o.job_opening_id}) — {o.designation} · {o.experience_level}
+                      </option>
+                    ))}
+                  </select>
+
+                  {selectedOpeningProfile && (
+                    <div
+                      data-testid="resume-opening-profile"
+                      className="p-3.5 rounded-lg bg-brand-dark/60 border border-brand-primary/30 space-y-2"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-white">
+                          {selectedOpeningProfile.job_title}
+                        </span>
+                        <Badge variant="primary">{selectedOpeningProfile.job_opening_id}</Badge>
+                        <Badge variant="success">{selectedOpeningProfile.status}</Badge>
+                      </div>
+                      <p className="text-xs text-slate-400 flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <span>Designation: <strong className="text-slate-200">{selectedOpeningProfile.designation}</strong></span>
+                        <span>Level: <strong className="text-slate-200 capitalize">{selectedOpeningProfile.experience_level}</strong></span>
+                        {selectedOpeningProfile.location && (
+                          <span className="inline-flex items-center gap-1">
+                            <MapPin className="w-3 h-3 text-brand-primary" />
+                            <strong className="text-slate-200">{selectedOpeningProfile.location}</strong>
+                          </span>
+                        )}
+                      </p>
+                      {selectedOpeningProfile.role_overview && (
+                        <p className="text-xs text-slate-300">{selectedOpeningProfile.role_overview}</p>
+                      )}
+                      {selectedOpeningProfile.technical_skills.length > 0 && (
+                        <div className="flex flex-wrap gap-1 pt-1">
+                          {selectedOpeningProfile.technical_skills.slice(0, 12).map((s) => (
+                            <span
+                              key={s}
+                              className="px-2 py-0.5 rounded bg-brand-primary/15 border border-brand-primary/30 text-[11px] text-brand-primary"
+                            >
+                              {s}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
               )}
             </div>
           ) : (
@@ -279,8 +498,11 @@ export function ResumeAnalysisPage() {
           <div className="flex justify-end">
             <Button
               type="button"
+              data-testid="analyze-resume-btn"
               disabled={
                 !selectedResumeId ||
+                uploadMutation.isPending ||
+                deleteMutation.isPending ||
                 analyzeMutation.isPending ||
                 (jdMode === 'manual' ? !jobDescription.trim() : !erpnextOpening)
               }

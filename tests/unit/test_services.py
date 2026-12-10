@@ -1,8 +1,9 @@
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 from sqlalchemy.orm import Session
 
 from app.agents.planner import InterviewPlanner
 from app.api.schemas.interview import InterviewCreateRequest, InterviewPlan
+from app.core.config import settings
 from app.database.models.evaluation_report import EvaluationReport
 from app.database.models.interview_session import InterviewSession
 from app.database.repositories.interview_repository import InterviewRepository
@@ -21,7 +22,21 @@ def test_interview_service_create_and_plan(
     mock_planner.plan_interview.return_value = sample_interview_plan
 
     service = InterviewService(repository=repository, planner=mock_planner)
-    created_session = service.create_and_plan_interview(sample_create_request)
+    mock_erp = MagicMock()
+    mock_erp.is_configured = True
+    mock_erp.get_job_opening.return_value = {
+        "name": "HR-OPN-PY-001",
+        "job_title": "Senior Python Engineer",
+        "designation": "Python Developer",
+        "status": "Open",
+    }
+    mock_erp.get_designation.return_value = {"skills": []}
+    mock_erp.find_or_create_job_applicant.return_value = {"name": "APP-001"}
+    with (
+        patch.object(settings, "ERPNEXT_ENABLED", True),
+        patch("app.services.interview_service.ERPNextClient", return_value=mock_erp),
+    ):
+        created_session = service.create_and_plan_interview(sample_create_request)
 
     assert created_session.id is not None
     assert created_session.candidate_name == sample_create_request.candidate_name

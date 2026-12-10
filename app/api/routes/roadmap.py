@@ -4,21 +4,156 @@ from sqlalchemy.orm import Session
 
 from app.api.schemas.roadmap import (
     LearningRoadmapResponse,
+    RoadmapAnalyzeRequest,
+    RoadmapConfigureRequest,
+    RoadmapGenerateConfirmedRequest,
     RoadmapGenerateRequest,
     RoadmapHistoryResponse,
     RoadmapProgressResponse,
+    RoadmapSelectTrackRequest,
     RoadmapTaskResponse,
     RoadmapTaskUpdateRequest,
+    RoadmapWorkflowResponse,
 )
 from app.core.security import ActorContext, require_permission
 from app.database.connection import get_db
-from app.services.roadmap_service import RoadmapService
+from app.services.roadmap_service import RoadmapService, TrackSelectionRequiredError
 
 router = APIRouter(prefix="/roadmap", tags=["Learning Roadmap"])
 
 
 def get_roadmap_service(db: Session = Depends(get_db)) -> RoadmapService:
     return RoadmapService(db=db)
+
+
+@router.post(
+    "/analyze",
+    response_model=RoadmapWorkflowResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Analyze Job Title and/or Resume and recommend career tracks (no auto-selection)",
+)
+def analyze_and_recommend_tracks(
+    body: RoadmapAnalyzeRequest,
+    actor: ActorContext = Depends(require_permission("roadmap:write")),
+    service: RoadmapService = Depends(get_roadmap_service),
+) -> RoadmapWorkflowResponse:
+    try:
+        wf = service.analyze_and_recommend_tracks(
+            actor=actor,
+            candidate_id=body.candidate_id,
+            job_title=body.job_title,
+            resume_id=body.resume_id,
+            resume_analysis_id=body.resume_analysis_id,
+            skill_gap_analysis_id=body.skill_gap_analysis_id,
+        )
+        return RoadmapWorkflowResponse.model_validate(wf)
+    except ValueError as err:
+        detail = str(err)
+        code = status.HTTP_404_NOT_FOUND if "not found" in detail.lower() else status.HTTP_400_BAD_REQUEST
+        raise HTTPException(status_code=code, detail=detail)
+
+
+@router.get(
+    "/workflow/active",
+    response_model=RoadmapWorkflowResponse,
+    summary="Retrieve active Career Track selection & configuration workflow",
+)
+def get_active_workflow(
+    candidate_id: Optional[str] = Query(default=None),
+    actor: ActorContext = Depends(require_permission("roadmap:read_own")),
+    service: RoadmapService = Depends(get_roadmap_service),
+) -> RoadmapWorkflowResponse:
+    wf = service.get_active_workflow(actor=actor, candidate_id=candidate_id)
+    if not wf:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No active roadmap workflow found.",
+        )
+    return RoadmapWorkflowResponse.model_validate(wf)
+
+
+@router.post(
+    "/workflow/{workflow_id}/select-track",
+    response_model=RoadmapWorkflowResponse,
+    summary="Explicitly select and confirm a Career Track",
+)
+def select_career_track(
+    workflow_id: str,
+    body: RoadmapSelectTrackRequest,
+    actor: ActorContext = Depends(require_permission("roadmap:write")),
+    service: RoadmapService = Depends(get_roadmap_service),
+) -> RoadmapWorkflowResponse:
+    try:
+        wf = service.select_track(
+            actor=actor,
+            workflow_id=workflow_id,
+            track_name=body.track_name,
+            custom_track_description=body.custom_track_description,
+            candidate_id=body.candidate_id,
+        )
+        return RoadmapWorkflowResponse.model_validate(wf)
+    except ValueError as err:
+        detail = str(err)
+        code = status.HTTP_404_NOT_FOUND if "not found" in detail.lower() else status.HTTP_400_BAD_REQUEST
+        raise HTTPException(status_code=code, detail=detail)
+
+
+@router.post(
+    "/workflow/{workflow_id}/configure",
+    response_model=RoadmapWorkflowResponse,
+    summary="Configure learning preferences for the selected Career Track",
+)
+def configure_roadmap_workflow(
+    workflow_id: str,
+    body: RoadmapConfigureRequest,
+    actor: ActorContext = Depends(require_permission("roadmap:write")),
+    service: RoadmapService = Depends(get_roadmap_service),
+) -> RoadmapWorkflowResponse:
+    try:
+        cfg = body.model_dump(exclude={"candidate_id"})
+        wf = service.configure_workflow(
+            actor=actor,
+            workflow_id=workflow_id,
+            config_data=cfg,
+            candidate_id=body.candidate_id,
+        )
+        return RoadmapWorkflowResponse.model_validate(wf)
+    except TrackSelectionRequiredError as err:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(err))
+    except ValueError as err:
+        detail = str(err)
+        code = status.HTTP_404_NOT_FOUND if "not found" in detail.lower() else status.HTTP_400_BAD_REQUEST
+        raise HTTPException(status_code=code, detail=detail)
+
+
+@router.post(
+    "/workflow/{workflow_id}/generate",
+    response_model=LearningRoadmapResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Generate personalized roadmap after explicit track confirmation",
+)
+def generate_confirmed_roadmap_endpoint(
+    workflow_id: str,
+    body: RoadmapGenerateConfirmedRequest,
+    actor: ActorContext = Depends(require_permission("roadmap:write")),
+    service: RoadmapService = Depends(get_roadmap_service),
+) -> LearningRoadmapResponse:
+    try:
+        roadmap, irrelevant_completed = service.generate_confirmed_roadmap(
+            actor=actor,
+            workflow_id=workflow_id,
+            regenerate=body.regenerate,
+            candidate_id=body.candidate_id,
+        )
+        resp = LearningRoadmapResponse.model_validate(roadmap)
+        resp.irrelevant_completed_tasks = irrelevant_completed
+        return resp
+    except TrackSelectionRequiredError as err:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(err))
+    except ValueError as err:
+        detail = str(err)
+        code = status.HTTP_404_NOT_FOUND if "not found" in detail.lower() else status.HTTP_400_BAD_REQUEST
+        raise HTTPException(status_code=code, detail=detail)
 
 
 @router.post(
@@ -41,8 +176,13 @@ def generate_roadmap(
             session_id=body.session_id,
             job_role=body.job_role,
             regenerate=body.regenerate,
+            workflow_session_id=body.workflow_session_id,
+            confirmed_track_selection=body.confirmed_track_selection,
+            roadmap_config=body.roadmap_config.model_dump() if body.roadmap_config else None,
         )
         return LearningRoadmapResponse.model_validate(roadmap)
+    except TrackSelectionRequiredError as err:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(err))
     except ValueError as err:
         detail = str(err)
         code = status.HTTP_404_NOT_FOUND if "not found" in detail.lower() else status.HTTP_400_BAD_REQUEST

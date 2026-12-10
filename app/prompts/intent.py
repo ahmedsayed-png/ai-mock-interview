@@ -12,14 +12,18 @@ Your role is to classify the candidate's latest message into exactly one of the 
 Context:
 - Current Interview Question: {current_question}
 - Interview Language: {language}
+- Recent Conversation Context (most recent turns, bounded):
+{recent_conversation}
 
 Strict Instructions:
 1. Be robust to variations in phrasing and conversational filler.
-2. If the candidate provides even a partial or speculative answer, classify as ANSWER.
-3. If the candidate expresses helplessness or asks for help on the question, classify as HINT.
-4. If the candidate clearly wants to bypass this question, classify as SKIP.
-5. If the candidate wants to stop the entire session, classify as END.
-6. Provide a confidence score between 0.0 and 1.0 and a brief justification."""
+2. Use the Recent Conversation Context to interpret short or follow-up replies (e.g., if the interviewer just asked a follow-up or clarification, a short factual reply is ANSWER; asking to re-hear it is REPEAT).
+3. Never let historical turns override the candidate's current explicit command (e.g., if they now say "skip", "hint", "repeat", or "end", classify based on their current message).
+4. If the candidate provides even a partial or speculative answer, classify as ANSWER.
+5. If the candidate expresses helplessness or asks for help on the question, classify as HINT.
+6. If the candidate clearly wants to bypass this question, classify as SKIP.
+7. If the candidate wants to stop the entire session, classify as END.
+8. Provide a confidence score between 0.0 and 1.0 and a brief justification."""
 
 INTENT_USER_PROMPT = """Candidate Message:
 \"\"\"{candidate_message}\"\"\"

@@ -24,7 +24,7 @@ services:
     container_name: mock_interview_api
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "${API_PORT:-8001}:8000"
     env_file:
       - .env
     environment:
@@ -33,7 +33,12 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-ai_mock_interview}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.1-flash-lite}
+      ERPNEXT_ENABLED: ${ERPNEXT_ENABLED:-false}
+      ERPNEXT_URL: ${ERPNEXT_URL:-http://erpnext-frontend:8080}
     command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    networks:
+      - default
+      - interview_n8n_net
     depends_on:
       postgres:
         condition: service_healthy
@@ -42,6 +47,8 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8001}
     container_name: mock_interview_frontend
     restart: unless-stopped
     ports:
@@ -51,3 +58,7 @@ services:
 
 volumes:
   postgres_data:
+
+networks:
+  interview_n8n_net:
+    external: true

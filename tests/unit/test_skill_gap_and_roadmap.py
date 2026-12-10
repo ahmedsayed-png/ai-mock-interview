@@ -132,7 +132,7 @@ def test_roadmap_regeneration_preserves_completed_tasks(db_session):
     sg = sg_svc.generate_for_session(sess.id, actor=actor)
 
     rm_svc = RoadmapService(db=db_session, generator=RoadmapGenerator(llm=None))
-    rm_v1 = rm_svc.generate_roadmap(actor=actor, skill_gap_analysis_id=sg.id, session_id=sess.id)
+    rm_v1 = rm_svc.generate_roadmap(actor=actor, skill_gap_analysis_id=sg.id, session_id=sess.id, confirmed_track_selection=True)
     assert rm_v1.version == 1
     assert len(rm_v1.tasks) >= 1
 
@@ -140,7 +140,7 @@ def test_roadmap_regeneration_preserves_completed_tasks(db_session):
     rm_svc.update_task_status(first_task.id, "completed", actor=actor, progress_notes="Done!")
 
     # Regenerate after a new interview; completed task must be preserved!
-    rm_v2 = rm_svc.generate_roadmap(actor=actor, skill_gap_analysis_id=sg.id, session_id=sess.id, regenerate=True)
+    rm_v2 = rm_svc.generate_roadmap(actor=actor, skill_gap_analysis_id=sg.id, session_id=sess.id, regenerate=True, confirmed_track_selection=True)
     assert rm_v2.version == 2
     matching_v2_task = next(t for t in rm_v2.tasks if t.task_key == first_task.task_key)
     assert matching_v2_task.status == "completed"

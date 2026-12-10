@@ -30,12 +30,13 @@ export function CameraPreview({ candidateName }: CameraPreviewProps) {
         videoRef.current.srcObject = stream;
       }
       setIsCameraOn(true);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.warn('Camera permission or device error:', err);
       let message = 'Could not access webcam. Please verify camera permissions in your browser.';
-      if (err.name === 'NotAllowedError') {
+      const errName = err instanceof Error ? err.name : '';
+      if (errName === 'NotAllowedError') {
         message = 'Camera permission was denied. Please allow camera access in browser settings.';
-      } else if (err.name === 'NotFoundError') {
+      } else if (errName === 'NotFoundError') {
         message = 'No video capture device was found on this system.';
       }
       setErrorMsg(message);

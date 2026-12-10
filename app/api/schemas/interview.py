@@ -67,10 +67,10 @@ class InterviewCreateRequest(BaseModel):
         description="Candidate's full name",
         examples=["Jane Doe"],
     )
-    job_role: str = Field(
-        min_length=2,
+    job_role: Optional[str] = Field(
+        default=None,
         max_length=100,
-        description="Target job title or role",
+        description="Deprecated free-text role; resolved authoritatively from ERPNext Job Opening",
         examples=["Senior Python Backend Engineer"],
     )
     experience_level: ExperienceLevel = Field(
@@ -115,13 +115,21 @@ class InterviewCreateRequest(BaseModel):
         description="Optional explicit ERPNext Job Opening ID",
     )
 
-    @field_validator("candidate_name", "job_role", "language")
+    @field_validator("candidate_name", "language")
     @classmethod
     def strip_whitespace(cls, v: str) -> str:
         stripped = v.strip()
         if not stripped:
             raise ValueError("Field cannot be empty or whitespace only")
         return stripped
+
+    @field_validator("job_role", "erpnext_job_opening")
+    @classmethod
+    def strip_optional_whitespace(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        stripped = v.strip()
+        return stripped or None
 
 
 class InterviewPlanSummaryResponse(BaseModel):

@@ -34,14 +34,53 @@ class Settings(BaseSettings):
     SUPABASE_ANON_KEY: str = Field(default="", description="Optional Supabase anon key")
     SUPABASE_SERVICE_ROLE_KEY: str = Field(default="", description="Optional Supabase service role key")
 
-    # Google Gemini LLM
+    # Google Gemini & Multi-Provider LLM Routing
     GEMINI_API_KEY: str = Field(
         default="",
-        description="Google Gemini API Key",
+        description="Primary Google Gemini API Key",
+    )
+    GEMINI_API_KEYS: str = Field(
+        default="",
+        description="Comma-separated list of authorized Gemini API Keys",
+    )
+    GEMINI_API_KEYS_CONFIG_JSON: str = Field(
+        default="",
+        description="Optional JSON array of per-key router metadata (key_id, api_key, provider, model, quota_group, enabled, token_budget)",
     )
     GEMINI_MODEL: str = Field(
         default="gemini-3.1-flash-lite",
         description="Google Gemini model identifier for planner and evaluators",
+    )
+    OPENAI_API_KEY: str = Field(
+        default="",
+        description="Optional OpenAI API Key for independent provider fallback",
+    )
+    OPENAI_API_KEYS: str = Field(
+        default="",
+        description="Optional comma-separated OpenAI API Keys",
+    )
+    OPENAI_MODEL: str = Field(
+        default="gpt-4o-mini",
+        description="Optional OpenAI fallback model identifier",
+    )
+    LLM_PROVIDER_PRIORITY: str = Field(
+        default="gemini,openai",
+        description="Comma-separated provider priority order",
+    )
+    LLM_MODEL_FALLBACK_ORDER: str = Field(
+        default="gemini-3.1-flash-lite,gemini-2.5-flash,gemini-2.0-flash",
+        description="Comma-separated model fallback order",
+    )
+    LLM_BUDGET_WARNING_PCT: float = Field(default=80.0, description="Token budget warning threshold %")
+    LLM_BUDGET_CRITICAL_PCT: float = Field(default=90.0, description="Token budget critical threshold %")
+    LLM_BUDGET_STOP_PCT: float = Field(default=95.0, description="Token budget stop-routing threshold %")
+    LLM_DEFAULT_KEY_TOKEN_BUDGET: int = Field(
+        default=0,
+        description="Optional local daily token budget per key (0 = unknown/unbounded provider quota)",
+    )
+    LLM_KEY_COOLDOWN_SECONDS: float = Field(
+        default=60.0,
+        description="Cooldown seconds for rate-limited keys or quota groups",
     )
 
     # Evaluation and Optimization Rules
@@ -81,14 +120,28 @@ class Settings(BaseSettings):
 
     # Security & Authorization
     AUTH_REQUIRED: bool = Field(default=False, description="Enforce API key / role-based authorization")
+    DEV_UNAUTHENTICATED_ROLE: Literal["candidate", "interviewer"] = Field(
+        default="candidate",
+        description="Explicit role for unauthenticated requests in development/test when AUTH_REQUIRED=false",
+    )
     API_KEYS_JSON: str = Field(
         default="",
         description="Optional JSON mapping of api_key -> {actor, role} for least-privilege auth",
+    )
+    CORS_ORIGINS: str = Field(
+        default="http://localhost:3000,http://127.0.0.1:3000",
+        description="Comma-separated list of trusted CORS origins",
     )
     PROMPT_INJECTION_BLOCK: bool = Field(
         default=True,
         description="Block high-confidence prompt injection attempts",
     )
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        """Return parsed, non-wildcard trusted CORS origins."""
+        origins = [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip() and o.strip() != "*"]
+        return origins or ["http://localhost:3000"]
 
     # Resume Storage & Limits
     RESUME_UPLOAD_DIR: str = Field(

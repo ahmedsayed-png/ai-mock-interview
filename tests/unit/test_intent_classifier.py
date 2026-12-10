@@ -47,3 +47,38 @@ def test_llm_intent_classification():
     assert result.intent == CandidateIntent.ANSWER
     assert result.confidence == 0.95
     assert "GIL" in result.reasoning
+
+
+def test_intent_classification_uses_bounded_recent_context_and_preserves_explicit_commands():
+    mock_llm = MagicMock()
+    mock_structured = MagicMock()
+    mock_llm.with_structured_output.return_value = mock_structured
+    mock_structured.invoke.return_value = IntentClassificationResult(
+        intent=CandidateIntent.ANSWER,
+        confidence=0.9,
+        reasoning="Short reply answers the active follow-up question.",
+    )
+
+    classifier = IntentClassifier(llm=mock_llm)
+    long_history = [{"role": "candidate", "content": f"Old turn {i}"} for i in range(10)]
+    long_history.append({
+        "role": "interviewer",
+        "content": "Could you clarify whether you meant threading or asyncio?",
+        "is_follow_up": True,
+    })
+
+    result = classifier.classify_intent(
+        candidate_message="Asyncio, because it's single-threaded I/O.",
+        current_question="Compare concurrency models.",
+        recent_history=long_history,
+    )
+
+    assert result.intent == CandidateIntent.ANSWER
+    sys_prompt = mock_structured.invoke.call_args[0][0][0].content
+    assert "Could you clarify whether you meant threading or asyncio?" in sys_prompt
+    # Bounded to last 6 turns: Old turn 0..4 excluded
+    assert "Old turn 0" not in sys_prompt
+
+    # Explicit SKIP and END must never be overridden by prior ANSWER history
+    assert classifier.classify_intent("skip", recent_history=long_history).intent == CandidateIntent.SKIP
+    assert classifier.classify_intent("end interview", recent_history=long_history).intent == CandidateIntent.END

@@ -43,3 +43,23 @@ export function getScoreColor(score?: number | null): string {
   if (score >= 4) return 'text-amber-400';
   return 'text-rose-400';
 }
+
+const LANGUAGE_TO_BCP47: Record<string, string> = {
+  english: 'en-US',
+  arabic: 'ar-SA',
+  spanish: 'es-ES',
+  french: 'fr-FR',
+  german: 'de-DE',
+};
+
+export function mapInterviewLanguageToBcp47(language?: string | null): string {
+  if (!language) return 'en-US';
+  const normalized = language.trim().toLowerCase();
+  if (LANGUAGE_TO_BCP47[normalized]) {
+    return LANGUAGE_TO_BCP47[normalized];
+  }
+  if (/^[a-z]{2}-[A-Z]{2}$/.test(language.trim())) {
+    return language.trim();
+  }
+  return 'en-US';
+}

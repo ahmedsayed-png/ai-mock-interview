@@ -88,14 +88,15 @@ def get_current_actor(
             role = Role.CANDIDATE
         return ActorContext(actor=entry.get("actor", "api-user"), role=role, authenticated=True)
 
-    if settings.AUTH_REQUIRED:
+    if settings.AUTH_REQUIRED or settings.APP_ENV == "production":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Valid X-API-Key or Bearer token is required.",
         )
 
-    # Backward-compatible development mode: default least-privilege candidate unless configured
-    return ActorContext(actor="anonymous", role=Role.HR_ADMIN if settings.APP_ENV in ("development", "test") else Role.CANDIDATE, authenticated=False)
+    # Explicit least-privilege development/test fallback (never HR_ADMIN)
+    dev_role = Role(settings.DEV_UNAUTHENTICATED_ROLE) if settings.APP_ENV in ("development", "test") else Role.CANDIDATE
+    return ActorContext(actor="anonymous", role=dev_role, authenticated=False)
 
 
 def require_permission(permission: str):
@@ -156,6 +157,40 @@ def enforce_candidate_ownership(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied: resource belongs to another candidate.",
+        )
+
+
+def enforce_session_ownership(actor: ActorContext, session: Any) -> None:
+    """Enforce server-side interview session ownership for reads, messages, end, history, and reports."""
+    allowed = ROLE_PERMISSIONS.get(actor.role, set())
+    if "interview:read" not in allowed and "interview:read_own" not in allowed and "report:read" not in allowed:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Role '{actor.role.value}' lacks permission to access interview sessions.",
+        )
+
+    if actor.role in (Role.HR_ADMIN, Role.SYSTEM_SERVICE, Role.INTERVIEWER):
+        return
+
+    plan = getattr(session, "interview_plan", None)
+    ident = plan.get("_identity") if isinstance(plan, dict) else None
+    owner_actor = (
+        str(ident.get("actor_id")).strip().lower()
+        if isinstance(ident, dict) and ident.get("authenticated") is True and ident.get("actor_id")
+        else None
+    )
+
+    if actor.authenticated:
+        if not owner_actor or actor.actor.strip().lower() != owner_actor:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied: you do not own this interview session.",
+            )
+    elif owner_actor:
+        # Even in dev mode (AUTH_REQUIRED=false), unauthenticated callers cannot access an authenticated user's session
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: session belongs to an authenticated candidate.",
         )
 
 

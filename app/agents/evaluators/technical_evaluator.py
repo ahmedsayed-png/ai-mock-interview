@@ -1,11 +1,11 @@
 from typing import Any, Dict, List, Optional
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_google_genai import ChatGoogleGenerativeAI
 
 from app.api.schemas.evaluation import TechnicalEvaluation
 from app.core.config import settings
 from app.core.logging import get_logger
+from app.core.resilience import classify_error_category, get_routed_chat_model, invoke_structured_llm
 from app.prompts.evaluators import (
     TECHNICAL_EVALUATOR_SYSTEM_PROMPT,
     TECHNICAL_EVALUATOR_USER_PROMPT,
@@ -23,12 +23,10 @@ class TechnicalEvaluator:
     def _get_llm(self) -> BaseChatModel:
         if self._custom_llm is not None:
             return self._custom_llm
-        if not settings.GEMINI_API_KEY:
-            raise RuntimeError("GEMINI_API_KEY is not configured for TechnicalEvaluator.")
-        return ChatGoogleGenerativeAI(
-            model=settings.GEMINI_MODEL,
-            google_api_key=settings.GEMINI_API_KEY,
+        return get_routed_chat_model(
+            agent_name="TechnicalEvaluator",
             temperature=0.1,
+            requires_structured_output=True,
         )
 
     def evaluate(
@@ -38,8 +36,11 @@ class TechnicalEvaluator:
         job_role: str,
         experience_level: str,
         interview_type: str = "technical",
+        active_follow_up_question: Optional[str] = None,
+        previous_answers: Optional[List[str]] = None,
+        recent_history: Optional[List[Dict[str, Any]]] = None,
     ) -> TechnicalEvaluation:
-        """Run technical evaluation on candidate answer."""
+        """Run technical evaluation on candidate answer with optional follow-up/conversation context."""
         logger.info(f"Running Technical Evaluation on question index {question.get('question_index')}...")
 
         expected_elements = question.get("expected_answer_elements") or []
@@ -51,6 +52,30 @@ class TechnicalEvaluator:
         else:
             criteria_str = str(criteria)
 
+        context_lines: List[str] = []
+        if active_follow_up_question:
+            context_lines.append(f"Turn Type: Follow-Up Answer")
+            context_lines.append(f"Active Follow-Up Question: {active_follow_up_question}")
+        else:
+            context_lines.append("Turn Type: Initial Answer to Main Question")
+
+        if previous_answers:
+            context_lines.append("Earlier Candidate Answers on This Question:")
+            for idx, prev in enumerate(previous_answers[-3:], start=1):
+                context_lines.append(f"  {idx}. {prev.strip()[:500]}")
+
+        bounded_history = (recent_history or [])[-6:]
+        if bounded_history:
+            context_lines.append("Recent Conversation Turns:")
+            for turn in bounded_history:
+                role = str(turn.get("role", "speaker")).capitalize()
+                content = str(turn.get("content", "")).strip()
+                if content:
+                    tag = " (Follow-up)" if turn.get("is_follow_up") else ""
+                    context_lines.append(f"  - [{role}{tag}]: {content[:300]}")
+
+        evaluation_context_str = "\n".join(context_lines)
+
         system_content = TECHNICAL_EVALUATOR_SYSTEM_PROMPT.format(
             job_role=job_role,
             experience_level=experience_level,
@@ -60,6 +85,7 @@ class TechnicalEvaluator:
             difficulty=question.get("difficulty", "medium"),
             expected_answer_elements=expected_str,
             evaluation_criteria=criteria_str,
+            evaluation_context=evaluation_context_str,
         )
 
         user_content = TECHNICAL_EVALUATOR_USER_PROMPT.format(
@@ -71,20 +97,32 @@ class TechnicalEvaluator:
             HumanMessage(content=user_content),
         ]
 
-        llm = self._get_llm()
-        structured_llm = llm.with_structured_output(TechnicalEvaluation)
-
+        self.last_trace: Optional[Dict[str, Any]] = None
         try:
-            result = structured_llm.invoke(messages)
-            if isinstance(result, TechnicalEvaluation):
-                logger.info(f"Technical evaluation score: {result.score:.1f}/10")
-                return result
-            if isinstance(result, dict):
-                return TechnicalEvaluation.model_validate(result)
-
-            raise ValueError(f"Unexpected technical evaluator result: {type(result)}")
+            llm = self._get_llm()
+            result, trace_meta = invoke_structured_llm(
+                llm,
+                TechnicalEvaluation,
+                messages,
+                agent_name="TechnicalEvaluator",
+            )
+            self.last_trace = trace_meta
+            logger.info(f"Technical evaluation score: {result.score:.1f}/10")
+            return result
         except Exception as exc:
-            logger.error(f"Technical evaluation failed: {exc}", exc_info=True)
+            err_cat = classify_error_category(exc)
+            self.last_trace = {
+                "agent": "TechnicalEvaluator",
+                "status": err_cat,
+                "attempts": 1,
+                "latency_ms": 0.0,
+                "prompt_tokens": None,
+                "completion_tokens": None,
+                "tokens_available": False,
+                "error_category": err_cat,
+                "error": str(exc)[:180],
+            }
+            logger.error(f"Technical evaluation failed ({err_cat}): {exc}", exc_info=True)
             # Safe conservative fallback
             return TechnicalEvaluation(
                 score=5.0,

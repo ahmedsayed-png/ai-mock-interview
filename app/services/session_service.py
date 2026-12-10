@@ -72,6 +72,14 @@ class SessionService:
         skipped_count = 0
 
         for q in questions:
+            # Do not leak future unasked questions during an active in_progress session
+            if (
+                session.interview_status == "in_progress"
+                and q.question_index > session.current_question_index
+                and q.question_status not in ("answered", "skipped")
+            ):
+                continue
+
             conv_history.append({
                 "role": "interviewer",
                 "content": q.question_text,

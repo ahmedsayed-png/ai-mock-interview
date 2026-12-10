@@ -52,6 +52,43 @@ class InterviewOrchestrator:
         current_idx = session.current_question_index
         active_q = plan_questions[current_idx] if current_idx < len(plan_questions) else None
 
+        # If already in progress or completed, resume without wiping checkpoint state or re-running last message
+        if session.interview_status in ("in_progress", "completed"):
+            opening_msg = (
+                active_q.get("question_text", "")
+                if active_q
+                else "Resuming your interview session."
+            )
+            return {
+                "session_id": session_id,
+                "interview_status": session.interview_status,
+                "current_question_index": current_idx,
+                "current_question": active_q,
+                "opening_message": opening_msg,
+            }
+
+        from app.services.candidate_memory_service import CandidateMemoryService
+        from app.services.question_history_service import (
+            QuestionHistoryService,
+            resolve_question_history_candidate_id,
+        )
+
+        memory_profile = CandidateMemoryService(self.repository.db).retrieve_memory(
+            candidate_name=session.candidate_name,
+            candidate_email=session.candidate_email,
+            exclude_session_id=session_id,
+            session=session,
+        )
+
+        prior_asked_texts: list[str] = []
+        history_candidate_id = resolve_question_history_candidate_id(session=session)
+        if session.erpnext_job_opening:
+            prior_history = QuestionHistoryService(self.repository.db).load_history(
+                history_candidate_id,
+                session.erpnext_job_opening,
+            )
+            prior_asked_texts = [row.question_text for row in prior_history if row.question_text]
+
         initial_state: InterviewState = {
             "session_id": session_id,
             "candidate_name": session.candidate_name,
@@ -63,16 +100,51 @@ class InterviewOrchestrator:
             "interview_plan": plan_dict,
             "current_question_index": current_idx,
             "current_question": active_q,
+            "candidate_answer": None,
             "follow_up_count": 0,
             "conversation_history": [],
             "question_results": [],
             "skipped_questions": [],
             "completed_questions": [],
+            "asked_question_texts": prior_asked_texts,
+            "tool_results": [],
+            "tool_calls_this_turn": 0,
+            "candidate_memory": memory_profile.model_dump(mode="json"),
+            "erpnext_job_opening": session.erpnext_job_opening,
+            "execution_trace": [],
             "interview_status": "in_progress",
         }
 
-        # Run initialization through graph
-        state_output = self.graph.invoke(initial_state, config=config)
+        # Run initialization through graph with live activity tracing
+        from app.services.agent_activity_service import (
+            AgentActivityEventType,
+            AgentActivityService,
+            activity_trace_scope,
+        )
+
+        with activity_trace_scope(session_id=session_id) as trace_ctx:
+            AgentActivityService.emit(
+                session_id=session_id,
+                trace_id=trace_ctx["trace_id"],
+                agent_name="InterviewOrchestrator",
+                node_name="START",
+                event_type=AgentActivityEventType.GRAPH_STARTED,
+                action_name="Start interview session graph",
+                safe_input_summary=f"role={session.job_role} questions={len(questions)}",
+                decision_summary="Initialized LangGraph session workflow.",
+            )
+            state_output = self.graph.invoke(initial_state, config=config)
+
+        # Persist initial delivered question in candidate-specific history
+        delivered_q = state_output.get("current_question") or active_q
+        if delivered_q and session.erpnext_job_opening:
+            QuestionHistoryService(self.repository.db).record_delivered_question(
+                candidate_id=history_candidate_id,
+                job_opening_id=session.erpnext_job_opening,
+                session_id=session_id,
+                question=delivered_q,
+                is_follow_up=False,
+            )
 
         # Update database session status
         session.interview_status = "in_progress"
@@ -145,16 +217,33 @@ class InterviewOrchestrator:
             "experience_level": session.experience_level,
             "interview_type": session.interview_type,
             "language": session.language,
-            "number_of_questions": len(plan_questions),
+            "number_of_questions": session.number_of_questions or len(plan_questions),
             "interview_plan": plan_dict,
             "current_question_index": current_idx,
             "current_question": active_q,
             "candidate_answer": candidate_message,
         }
 
-        # Execute LangGraph workflow
+        # Execute LangGraph workflow with live activity tracing
+        from app.services.agent_activity_service import (
+            AgentActivityEventType,
+            AgentActivityService,
+            activity_trace_scope,
+        )
+
         logger.info(f"Invoking graph for session {session_id} with candidate message...")
-        output_state = self.graph.invoke(input_state, config=config)
+        with activity_trace_scope(session_id=session_id) as trace_ctx:
+            AgentActivityService.emit(
+                session_id=session_id,
+                trace_id=trace_ctx["trace_id"],
+                agent_name="InterviewOrchestrator",
+                node_name="START",
+                event_type=AgentActivityEventType.GRAPH_STARTED,
+                action_name="Process candidate turn",
+                safe_input_summary=f"question_index={current_idx} msg_len={len(candidate_message)}",
+                decision_summary="Invoked LangGraph workflow for candidate message.",
+            )
+            output_state = self.graph.invoke(input_state, config=config)
 
         # Extract results from state
         response_msg = output_state.get("response_message") or "Thank you for your response."
@@ -225,9 +314,77 @@ class InterviewOrchestrator:
                 )
                 self.repository.save_or_update_report(report_entity)
 
+            # Persist long-term cognitive memory conclusions
+            from app.services.candidate_memory_service import CandidateMemoryService
+
+            CandidateMemoryService(self.repository.db).update_memory_after_session(
+                session, question_results
+            )
+
+        # Sync adapted interview plan and question row if updated by adaptive decision
+        updated_plan = output_state.get("interview_plan")
+        if updated_plan and updated_plan != session.interview_plan:
+            session.interview_plan = updated_plan
+            if updated_current_q and new_status != "completed":
+                db_questions = self.repository.get_questions_by_session_id(session_id)
+                matching_next_q = next(
+                    (q for q in db_questions if q.question_index == new_q_index), None
+                )
+                if matching_next_q and matching_next_q.question_text != updated_current_q.get("question_text"):
+                    matching_next_q.question_text = updated_current_q.get("question_text", matching_next_q.question_text)
+                    matching_next_q.skill = updated_current_q.get("skill", matching_next_q.skill)
+                    matching_next_q.difficulty = updated_current_q.get("difficulty", matching_next_q.difficulty)
+                    matching_next_q.question_type = updated_current_q.get("question_type", matching_next_q.question_type)
+                    matching_next_q.expected_answer_elements = updated_current_q.get(
+                        "expected_answer_elements", matching_next_q.expected_answer_elements
+                    )
+                    matching_next_q.evaluation_criteria = updated_current_q.get(
+                        "evaluation_criteria", matching_next_q.evaluation_criteria
+                    )
+                    self.repository.update_question(matching_next_q)
+
         # Update session pointer
         session.current_question_index = new_q_index
         self.repository.update_session(session)
+
+        # Persist newly delivered question or follow-up in candidate-specific history
+        if session.erpnext_job_opening and new_status != "completed":
+            from app.services.question_history_service import (
+                QuestionHistoryService,
+                resolve_question_history_candidate_id,
+            )
+
+            history_svc = QuestionHistoryService(self.repository.db)
+            history_candidate_id = resolve_question_history_candidate_id(session=session)
+            is_follow_up_turn = (
+                output_state.get("optimizer_decision") == "ASK_TARGETED_FOLLOW_UP"
+                or bool(output_state.get("needs_follow_up"))
+            )
+            fu_text = output_state.get("follow_up_question") or (
+                output_state.get("response_message") if is_follow_up_turn else None
+            )
+            if is_follow_up_turn and fu_text:
+                base_q = updated_current_q or active_q or {}
+                history_svc.record_delivered_question(
+                    candidate_id=history_candidate_id,
+                    job_opening_id=session.erpnext_job_opening,
+                    session_id=session_id,
+                    question={
+                        "question_text": fu_text,
+                        "skill": base_q.get("skill", ""),
+                        "difficulty": base_q.get("difficulty", ""),
+                        "question_type": "follow_up",
+                    },
+                    is_follow_up=True,
+                )
+            elif new_q_index != current_idx and updated_current_q:
+                history_svc.record_delivered_question(
+                    candidate_id=history_candidate_id,
+                    job_opening_id=session.erpnext_job_opening,
+                    session_id=session_id,
+                    question=updated_current_q,
+                    is_follow_up=False,
+                )
 
         # Trigger ERPNext synchronization upon completion
         if new_status == "completed" and (settings.ERPNEXT_ENABLED or session.erpnext_job_opening):

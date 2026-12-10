@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Bot, PlusCircle, LayoutDashboard, Sparkles, Activity, ShieldCheck, FileText, Target, Map, BarChart2 } from 'lucide-react';
+import { Bot, PlusCircle, LayoutDashboard, Sparkles, Activity, ShieldCheck, FileText, Target, Map, BarChart2, KeyRound } from 'lucide-react';
 import { cn } from '../utils/cn';
 
 export function AppLayout({ children }: { children: React.ReactNode }) {
@@ -100,6 +100,32 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             >
               <BarChart2 className="w-4 h-4" />
               <span>Performance</span>
+            </Link>
+
+            <Link
+              to="/agent-activity"
+              className={cn(
+                'flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap',
+                isCurrent('/agent-activity')
+                  ? 'bg-brand-surface-light text-white border border-brand-border'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
+              )}
+            >
+              <Activity className="w-4 h-4" />
+              <span>Agent Activity</span>
+            </Link>
+
+            <Link
+              to="/api-management"
+              className={cn(
+                'flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap',
+                isCurrent('/api-management')
+                  ? 'bg-brand-surface-light text-white border border-brand-border'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
+              )}
+            >
+              <KeyRound className="w-4 h-4" />
+              <span className="hidden lg:inline">API Keys</span>
             </Link>
 
             <Link

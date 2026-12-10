@@ -23,7 +23,6 @@ export function ChatTimeline({ messages, isThinking }: ChatTimelineProps) {
         </div>
       ) : (
         messages.map((turn, index) => {
-          const isInterviewer = turn.role === 'interviewer';
           const isCandidate = turn.role === 'candidate';
           const isSystem = turn.role === 'system';
 
